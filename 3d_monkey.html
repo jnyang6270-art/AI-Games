@@ -1,0 +1,1374 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 貓狗猴大作戰</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Tone.js for synthesized sounds -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Three.js for 3D rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        display: ['"Arial Rounded MT Bold"', 'Impact', 'sans-serif']
+                    },
+                    colors: {
+                        glass: {
+                            100: 'rgba(255, 255, 255, 0.1)',
+                            200: 'rgba(255, 255, 255, 0.2)',
+                            300: 'rgba(255, 255, 255, 0.4)',
+                        }
+                    },
+                    animation: {
+                        'bounce-slow': 'bounce 3s infinite',
+                        'pulse-fast': 'pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #87CEEB;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        #game-container {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 1;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.25);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.2);
+            border-radius: 1rem;
+        }
+
+        .hp-bar-container {
+            width: 100%;
+            height: 22px;
+            background: rgba(0, 0, 0, 0.35);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid white;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .hp-fill {
+            height: 100%;
+            transition: width 0.3s ease-out, background-color 0.3s;
+        }
+
+        .control-btn {
+            background: rgba(255, 255, 255, 0.3);
+            backdrop-filter: blur(4px);
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        .control-btn:active {
+            transform: scale(0.9);
+            background: rgba(255, 255, 255, 0.5);
+        }
+        
+        .hit-flash {
+            animation: flashRed 0.3s ease-out;
+        }
+
+        @keyframes flashRed {
+            0% { filter: brightness(1) sepia(0) hue-rotate(0deg) saturate(1); }
+            50% { filter: brightness(0.8) sepia(1) hue-rotate(-50deg) saturate(5); }
+            100% { filter: brightness(1) sepia(0) hue-rotate(0deg) saturate(1); }
+        }
+
+        .title-text {
+            font-family: 'Arial Rounded MT Bold', Impact, sans-serif;
+            background: linear-gradient(to bottom, #ffffff, #feca57);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            filter: drop-shadow(0px 4px 6px rgba(0,0,0,0.4));
+        }
+
+        .monkey-glow {
+            filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.6));
+        }
+    </style>
+</head>
+<body class="text-white relative">
+
+    <!-- 3D Canvas -->
+    <div id="game-container"></div>
+
+    <!-- HUD -->
+    <div id="hud" class="absolute top-0 left-0 w-full p-4 flex justify-between items-start z-10 pointer-events-none hidden">
+        <!-- Player HP -->
+        <div class="flex flex-col w-1/3 max-w-[180px]">
+            <div class="flex items-center gap-2 mb-1">
+                <div id="hud-player-icon" class="w-8 h-8 rounded-full bg-orange-400 flex items-center justify-center border-2 border-white shadow-md">
+                    <i class="fa-solid fa-dog text-white text-sm"></i>
+                </div>
+                <span id="hud-player-name" class="font-bold text-base drop-shadow-md">咕咕基 (你)</span>
+            </div>
+            <div class="hp-bar-container">
+                <div id="player-hp-bar" class="hp-fill bg-green-400" style="width: 100%;"></div>
+            </div>
+        </div>
+        
+        <!-- Center Monkey & VS HUD -->
+        <div class="flex flex-col items-center max-w-[200px] w-1/3">
+            <div class="flex items-center gap-1 mb-1">
+                <div class="w-7 h-7 rounded-full bg-amber-700 flex items-center justify-center border-2 border-yellow-300 shadow-md">
+                    <span class="text-sm">🐵</span>
+                </div>
+                <span id="hud-monkey-name" class="font-bold text-xs md:text-sm drop-shadow-md text-yellow-300">搗蛋猴 (NPC)</span>
+            </div>
+            <div class="hp-bar-container w-32 h-4 mb-1">
+                <div id="monkey-hp-bar" class="hp-fill bg-yellow-400" style="width: 100%;"></div>
+            </div>
+            <div class="text-xl md:text-2xl font-display font-bold title-text drop-shadow-lg">VS</div>
+        </div>
+
+        <!-- AI HP -->
+        <div class="flex flex-col w-1/3 max-w-[180px] items-end">
+            <div class="flex items-center gap-2 mb-1 flex-row-reverse">
+                <div id="hud-ai-icon" class="w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center border-2 border-white shadow-md">
+                    <i class="fa-solid fa-cat text-gray-700 text-sm"></i>
+                </div>
+                <span id="hud-ai-name" class="font-bold text-base drop-shadow-md">喵喵貓 (電腦)</span>
+            </div>
+            <div class="hp-bar-container rotate-180">
+                <div id="ai-hp-bar" class="hp-fill bg-green-400" style="width: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Controls -->
+    <div id="mobile-controls" class="absolute bottom-6 left-0 w-full px-6 flex justify-between items-end z-10 hidden">
+        <div class="flex flex-col gap-4">
+            <button id="btn-up" class="control-btn w-16 h-16 pointer-events-auto"><i class="fa-solid fa-arrow-up"></i></button>
+            <button id="btn-down" class="control-btn w-16 h-16 pointer-events-auto"><i class="fa-solid fa-arrow-down"></i></button>
+        </div>
+        <button id="btn-throw" class="control-btn w-20 h-20 bg-pink-400/40 border-pink-300 pointer-events-auto active:bg-pink-400/70">
+            <i class="fa-solid fa-bullseye"></i>
+        </button>
+    </div>
+
+    <!-- Start Menu -->
+    <div id="menu-overlay" class="absolute inset-0 bg-black/40 backdrop-blur-sm z-50 flex flex-col items-center justify-center transition-opacity duration-300">
+        <div class="glass-panel p-6 md:p-10 flex flex-col items-center max-w-md w-11/12 text-center shadow-[0_0_50px_rgba(255,255,255,0.3)]">
+            <h1 class="text-4xl md:text-5xl font-bold title-text mb-2">3D 貓狗猴大作戰</h1>
+            <p class="text-sm md:text-base text-yellow-200 mb-4 font-semibold">🍌 警告：場中央有搗蛋猴會亂丟香蕉！</p>
+            <p class="text-base text-white/90 mb-4 font-semibold">選擇你的角色</p>
+            
+            <div class="flex gap-4 mb-6 w-full justify-center">
+                <button onclick="startGame('corgi')" class="flex-1 py-3 md:py-4 rounded-xl font-bold text-lg bg-orange-400 hover:bg-orange-300 border-2 border-white shadow-lg transform transition hover:scale-105 active:scale-95 text-white">
+                    <i class="fa-solid fa-dog text-2xl block mb-2"></i>咕咕基
+                </button>
+                <button onclick="startGame('cat')" class="flex-1 py-3 md:py-4 rounded-xl font-bold text-lg bg-gray-200 hover:bg-white text-gray-800 border-2 border-white shadow-lg transform transition hover:scale-105 active:scale-95">
+                    <i class="fa-solid fa-cat text-2xl block mb-2"></i>喵喵貓
+                </button>
+            </div>
+
+            <div class="bg-black/25 rounded-xl p-4 w-full text-left text-xs md:text-sm text-white/90 space-y-2 border border-white/20">
+                <p><i class="fa-solid fa-keyboard w-6 text-center text-yellow-300"></i> <b>W / S</b> 或 <b>上下方向鍵</b>：移動</p>
+                <p><i class="fa-solid fa-hand-pointer w-6 text-center text-pink-300"></i> <b>空白鍵</b> 或 <b>按鈕</b>：丟擲糖果</p>
+                <p><i class="fa-solid fa-ban w-6 text-center text-yellow-400"></i> <b>猴子丟的香蕉</b> 同時會攻擊貓跟狗！</p>
+                <p class="text-center mt-2 font-bold text-emerald-300">擊敗對手或擊退搗蛋猴即可獲勝！</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="game-over-overlay" class="absolute inset-0 bg-black/70 backdrop-blur-md z-50 flex flex-col items-center justify-center hidden opacity-0 transition-opacity duration-500">
+        <div class="glass-panel p-8 md:p-10 flex flex-col items-center text-center max-w-sm w-11/12">
+            <div id="winner-icon" class="text-5xl mb-3">🏆</div>
+            <h2 id="result-title" class="text-4xl md:text-5xl font-bold title-text mb-2">YOU WIN!</h2>
+            <p id="result-desc" class="text-lg text-white/80 mb-6">大獲全勝！</p>
+            <button onclick="resetGameToMenu()" class="px-8 py-3 rounded-xl font-bold text-lg bg-white/20 hover:bg-white/30 border border-white/50 transition transform hover:scale-105 active:scale-95">
+                返回主選單
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Audio System ---
+        let audioInitialized = false;
+        let sfx = {};
+
+        async function initAudio() {
+            if (audioInitialized) return;
+            await Tone.start();
+            
+            // Player Throw
+            sfx.throwPlayer = new Tone.MembraneSynth({
+                pitchDecay: 0.02,
+                octaves: 3,
+                oscillator: { type: "square" },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0.0, release: 0.1 }
+            }).toDestination();
+            sfx.throwPlayer.volume.value = -8;
+
+            // AI Throw
+            sfx.throwAI = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.05, decay: 0.1, sustain: 0, release: 0.1 } 
+            }).toDestination();
+            sfx.throwAI.volume.value = -8;
+
+            // Monkey Throw / Screech
+            sfx.throwMonkey = new Tone.Synth({
+                oscillator: { type: "sawtooth" },
+                envelope: { attack: 0.02, decay: 0.15, sustain: 0.1, release: 0.2 }
+            }).toDestination();
+            sfx.throwMonkey.volume.value = -6;
+
+            // Hit sound
+            sfx.hit = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "sawtooth" },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+            }).toDestination();
+            sfx.hit.volume.value = -12;
+
+            // Banana splat hit sound
+            sfx.bananaHit = new Tone.MembraneSynth({
+                pitchDecay: 0.08,
+                octaves: 2,
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.01, decay: 0.25, sustain: 0.0, release: 0.2 }
+            }).toDestination();
+            sfx.bananaHit.volume.value = -4;
+
+            // Game Over sound
+            sfx.gameOver = new Tone.Synth({
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.1, decay: 0.5, sustain: 0.5, release: 1 }
+            }).toDestination();
+            sfx.gameOver.volume.value = -5;
+
+            // Animal sounds
+            sfx.bark = new Tone.MembraneSynth({
+                pitchDecay: 0.05,
+                octaves: 4,
+                oscillator: { type: "square" },
+                envelope: { attack: 0.01, decay: 0.2, sustain: 0.1, release: 0.8 }
+            }).toDestination();
+            sfx.bark.volume.value = -4;
+
+            sfx.meow = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.1, decay: 0.2, sustain: 0.8, release: 0.8 } 
+            }).toDestination();
+            sfx.meow.volume.value = -4;
+
+            sfx.monkeyOoh = new Tone.Synth({
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.05, decay: 0.2, sustain: 0.2, release: 0.3 }
+            }).toDestination();
+            sfx.monkeyOoh.volume.value = -4;
+
+            sfx.click = new Tone.Synth({
+                oscillator: { type: 'sine' },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+            }).toDestination();
+            sfx.click.volume.value = -10;
+
+            audioInitialized = true;
+        }
+
+        function playSound(name) {
+            if (!audioInitialized) return;
+            const now = Tone.now();
+            switch(name) {
+                case 'throwPlayer': sfx.throwPlayer.triggerAttackRelease("C3", "16n", now); break;
+                case 'throwAI': 
+                    sfx.throwAI.triggerAttackRelease("E5", "16n", now);
+                    sfx.throwAI.frequency.rampTo("C4", 0.1, now); 
+                    break;
+                case 'throwMonkey':
+                    sfx.throwMonkey.triggerAttackRelease("G5", "16n", now);
+                    sfx.throwMonkey.frequency.rampTo("A5", 0.1, now);
+                    break;
+                case 'hit': sfx.hit.triggerAttackRelease(["C3", "D#3"], "16n", now); break;
+                case 'bananaHit': sfx.bananaHit.triggerAttackRelease("F2", "8n", now); break;
+                case 'bark': sfx.bark.triggerAttackRelease("C2", "8n", now); break;
+                case 'meow': 
+                    sfx.meow.triggerAttackRelease("E5", "8n", now);
+                    sfx.meow.frequency.rampTo("C4", 0.4, now + 0.1); 
+                    break;
+                case 'monkeyOoh':
+                    sfx.monkeyOoh.triggerAttackRelease("F5", "16n", now);
+                    sfx.monkeyOoh.frequency.rampTo("C5", 0.15, now + 0.05);
+                    break;
+                case 'win': 
+                    sfx.gameOver.triggerAttackRelease("C5", "8n", now);
+                    sfx.gameOver.triggerAttackRelease("E5", "8n", now + 0.2);
+                    sfx.gameOver.triggerAttackRelease("G5", "4n", now + 0.4);
+                    sfx.gameOver.triggerAttackRelease("C6", "1n", now + 0.6);
+                    break;
+                case 'lose':
+                    sfx.gameOver.triggerAttackRelease("G4", "4n", now);
+                    sfx.gameOver.triggerAttackRelease("Eb4", "4n", now + 0.3);
+                    sfx.gameOver.triggerAttackRelease("C4", "1n", now + 0.6);
+                    break;
+                case 'click': sfx.click.triggerAttackRelease("C6", "32n", now); break;
+            }
+        }
+
+        document.body.addEventListener('click', initAudio, { once: true });
+        document.body.addEventListener('touchstart', initAudio, { once: true });
+
+        // --- 3D Engine Variables ---
+        let scene, camera, renderer;
+        let corgiGroup, catGroup, monkeyGroup, treeGroup;
+        let corgiTail, catTail, monkeyTail;
+        let projectiles = [];
+        let particles = [];
+        
+        // --- Game Logic Variables ---
+        const GAME_STATES = { MENU: 0, PLAYING: 1, GAMEOVER: 2 };
+        let currentState = GAME_STATES.MENU;
+        const MAX_HP = 5;
+        const MONKEY_MAX_HP = 6;
+        let playerHP = MAX_HP;
+        let aiHP = MAX_HP;
+        let monkeyHP = MONKEY_MAX_HP;
+        let monkeyAlive = true;
+        
+        let playerTeam = 'corgi';
+        let playerMesh, aiMesh;
+        
+        // Movement & Positions
+        const COURT_WIDTH = 12;
+        const PLAYER_X = -6;
+        const AI_X = 6;
+        const MONKEY_X = 0;
+        const MONKEY_Y = 3.2;
+        const MONKEY_Z = -1.5;
+        const MOVE_SPEED = 0.2;
+        
+        let keys = { up: false, down: false };
+        let touchControls = { up: false, down: false };
+
+        // AI & Monkey Timers
+        let aiTargetZ = 0;
+        let aiMoveTimer = 0;
+        let aiThrowTimer = 0;
+        let monkeyThrowTimer = 2000;
+        let monkeyMoveTimer = 0;
+        let monkeyTargetZ = 0;
+
+        function createMeadow() {
+            const meadowGroup = new THREE.Group();
+
+            const courtGeo = new THREE.PlaneGeometry(45, 30);
+            const courtMat = new THREE.MeshStandardMaterial({ 
+                color: 0x7CFC00,
+                roughness: 1.0,
+            });
+            const court = new THREE.Mesh(courtGeo, courtMat);
+            court.rotation.x = -Math.PI / 2;
+            court.receiveShadow = true;
+            meadowGroup.add(court);
+
+            // Center Line
+            const lineGeo = new THREE.PlaneGeometry(0.3, 25);
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 });
+            const centerLine = new THREE.Mesh(lineGeo, lineMat);
+            centerLine.rotation.x = -Math.PI / 2;
+            centerLine.position.y = 0.02;
+            meadowGroup.add(centerLine);
+
+            // Shared geometries
+            const flowerCenterGeo = new THREE.SphereGeometry(0.1, 8, 8);
+            const petalGeo = new THREE.SphereGeometry(0.12, 8, 8);
+            const grassGeo = new THREE.ConeGeometry(0.08, 0.6, 4);
+
+            const centerMat = new THREE.MeshStandardMaterial({ color: 0xFFD700, roughness: 0.4 });
+            const grassMat = new THREE.MeshStandardMaterial({ color: 0x32CD32, roughness: 1.0 });
+            
+            const flowerColors = [0xFF69B4, 0xFFD700, 0x87CEFA, 0xFF4500, 0x9370DB];
+            const petalMats = flowerColors.map(color => new THREE.MeshStandardMaterial({ color: color, roughness: 0.6 }));
+
+            for (let i = 0; i < 150; i++) {
+                let x = (Math.random() - 0.5) * 40;
+                let z = (Math.random() - 0.5) * 25;
+                
+                if (Math.abs(x) < 8 && Math.abs(z) < 10) {
+                    x += Math.sign(x || 1) * (4 + Math.random() * 4);
+                }
+
+                if (Math.random() > 0.4) { 
+                    const flowerGrp = new THREE.Group();
+                    const petalMat = petalMats[Math.floor(Math.random() * petalMats.length)];
+                    const center = new THREE.Mesh(flowerCenterGeo, centerMat);
+                    flowerGrp.add(center);
+
+                    for (let p = 0; p < 5; p++) {
+                        const petal = new THREE.Mesh(petalGeo, petalMat);
+                        const angle = (p / 5) * Math.PI * 2;
+                        petal.position.set(Math.cos(angle) * 0.15, Math.sin(angle) * 0.15, 0);
+                        flowerGrp.add(petal);
+                    }
+                    flowerGrp.rotation.x = -Math.PI / 2;
+                    flowerGrp.rotation.z = Math.random() * Math.PI;
+                    flowerGrp.position.set(x, 0.05, z);
+                    const scale = 0.5 + Math.random() * 0.8;
+                    flowerGrp.scale.set(scale, scale, scale);
+                    meadowGroup.add(flowerGrp);
+                } else { 
+                    const grassGrp = new THREE.Group();
+                    const blades = 3 + Math.floor(Math.random() * 3);
+                    for(let g = 0; g < blades; g++) {
+                        const grass = new THREE.Mesh(grassGeo, grassMat);
+                        grass.position.set((Math.random() - 0.5) * 0.3, 0.3, (Math.random() - 0.5) * 0.3);
+                        grass.rotation.x = (Math.random() - 0.5) * 0.4;
+                        grass.rotation.z = (Math.random() - 0.5) * 0.4;
+                        grass.rotation.y = Math.random() * Math.PI;
+                        grass.castShadow = true;
+                        grassGrp.add(grass);
+                    }
+                    grassGrp.position.set(x, 0, z);
+                    const scale = 0.8 + Math.random() * 0.6;
+                    grassGrp.scale.set(scale, scale, scale);
+                    meadowGroup.add(grassGrp);
+                }
+            }
+            scene.add(meadowGroup);
+        }
+
+        // Tree in the center background where Monkey sits
+        function createMonkeyTree() {
+            treeGroup = new THREE.Group();
+            
+            // Trunk
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8B5A2B, roughness: 0.9 });
+            const trunkGeo = new THREE.CylinderGeometry(0.5, 0.8, 4.5, 12);
+            const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+            trunk.position.set(0, 2.25, 0);
+            trunk.castShadow = true;
+            treeGroup.add(trunk);
+
+            // Foliage
+            const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2E8B57, roughness: 0.8 });
+            const f1 = new THREE.Mesh(new THREE.SphereGeometry(1.8, 16, 16), foliageMat);
+            f1.position.set(0, 4.5, 0);
+            f1.castShadow = true;
+            treeGroup.add(f1);
+
+            const f2 = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 16), foliageMat);
+            f2.position.set(-1.2, 4.2, 0.2);
+            treeGroup.add(f2);
+
+            const f3 = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 16), foliageMat);
+            f3.position.set(1.2, 4.2, 0.2);
+            treeGroup.add(f3);
+
+            // Wooden Perch platform for Monkey
+            const perchMat = new THREE.MeshStandardMaterial({ color: 0x5C4033, roughness: 0.7 });
+            const perch = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.2, 16), perchMat);
+            perch.position.set(0, 2.8, 0);
+            perch.castShadow = true;
+            perch.receiveShadow = true;
+            treeGroup.add(perch);
+
+            treeGroup.position.set(MONKEY_X, 0, MONKEY_Z);
+            scene.add(treeGroup);
+        }
+
+        function createMonkey() {
+            monkeyGroup = new THREE.Group();
+
+            const matBrown = new THREE.MeshStandardMaterial({ color: 0x7B3F00, roughness: 0.8 });
+            const matTan = new THREE.MeshStandardMaterial({ color: 0xD2B48C, roughness: 0.7 });
+            const matBlack = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.4 });
+            const matRed = new THREE.MeshStandardMaterial({ color: 0xE63946, roughness: 0.5 });
+
+            // Body
+            const mBody = new THREE.Mesh(new THREE.SphereGeometry(0.85, 24, 24), matBrown);
+            mBody.scale.set(0.9, 1.0, 0.8);
+            mBody.position.y = 0.7;
+            mBody.castShadow = true;
+
+            // Belly
+            const mBelly = new THREE.Mesh(new THREE.SphereGeometry(0.65, 20, 20), matTan);
+            mBelly.scale.set(0.85, 0.9, 0.5);
+            mBelly.position.set(0, 0.65, 0.45);
+
+            // Head Group
+            const mHeadGroup = new THREE.Group();
+            mHeadGroup.position.set(0, 1.6, 0.1);
+
+            const mHead = new THREE.Mesh(new THREE.SphereGeometry(0.7, 24, 24), matBrown);
+            mHead.castShadow = true;
+
+            // Face mask (Peach/Tan)
+            const mFace = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 20), matTan);
+            mFace.scale.set(0.9, 0.8, 0.4);
+            mFace.position.set(0, -0.05, 0.4);
+
+            // Snout/Mouth area
+            const mMouth = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 16), matTan);
+            mMouth.scale.set(1.0, 0.7, 0.7);
+            mMouth.position.set(0, -0.2, 0.65);
+
+            // Cute smiling mouth curve
+            const mouthLine = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.03, 8, 16, Math.PI), matBlack);
+            mouthLine.position.set(0, -0.22, 0.95);
+            mouthLine.rotation.z = Math.PI;
+
+            // Eyes
+            const mEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16), matBlack);
+            mEyeL.position.set(0.2, 0.1, 0.65);
+            const mEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16), matBlack);
+            mEyeR.position.set(-0.2, 0.1, 0.65);
+
+            // Eye highlights
+            const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const mHlL = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), hlMat);
+            mHlL.position.set(0.22, 0.13, 0.72);
+            const mHlR = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), hlMat);
+            mHlR.position.set(-0.18, 0.13, 0.72);
+
+            // Ears
+            const mEarGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.08, 16);
+            const mEarL = new THREE.Mesh(mEarGeo, matTan);
+            mEarL.position.set(0.65, 0.05, 0);
+            mEarL.rotation.z = Math.PI / 2;
+            mEarL.rotation.y = 0.2;
+
+            const mEarR = new THREE.Mesh(mEarGeo, matTan);
+            mEarR.position.set(-0.65, 0.05, 0);
+            mEarR.rotation.z = -Math.PI / 2;
+            mEarR.rotation.y = -0.2;
+
+            // Little red bandanna/headband
+            const bandGeo = new THREE.TorusGeometry(0.68, 0.06, 8, 24);
+            const headband = new THREE.Mesh(bandGeo, matRed);
+            headband.position.set(0, 0.2, 0);
+            headband.rotation.x = Math.PI / 2.3;
+
+            mHeadGroup.add(mHead, mFace, mMouth, mouthLine, mEyeL, mEyeR, mHlL, mHlR, mEarL, mEarR, headband);
+
+            // Arms
+            const armGeo = new THREE.CylinderGeometry(0.12, 0.14, 0.9, 12);
+            const armL = new THREE.Mesh(armGeo, matBrown);
+            armL.position.set(0.75, 0.7, 0.1);
+            armL.rotation.z = -0.6;
+            armL.rotation.x = 0.3;
+
+            const armR = new THREE.Mesh(armGeo, matBrown);
+            armR.position.set(-0.75, 0.7, 0.1);
+            armR.rotation.z = 0.6;
+            armR.rotation.x = 0.3;
+
+            // Spiral Tail
+            monkeyTail = new THREE.Group();
+            monkeyTail.position.set(0, 0.4, -0.65);
+            const tailCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0.2, 0.3, -0.4),
+                new THREE.Vector3(0.4, 0.8, -0.3),
+                new THREE.Vector3(0.2, 1.1, -0.1),
+                new THREE.Vector3(0.0, 1.0, 0.0),
+            ]);
+            const tailGeo = new THREE.TubeGeometry(tailCurve, 20, 0.08, 8, false);
+            const tailMesh = new THREE.Mesh(tailGeo, matBrown);
+            monkeyTail.add(tailMesh);
+
+            monkeyGroup.add(mBody, mBelly, mHeadGroup, armL, armR, monkeyTail);
+            monkeyGroup.position.set(MONKEY_X, MONKEY_Y, MONKEY_Z);
+            monkeyGroup.scale.set(1.1, 1.1, 1.1);
+
+            scene.add(monkeyGroup);
+        }
+
+        function createEarTexture(baseColor, innerColor) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = baseColor; ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = innerColor; ctx.beginPath();
+            ctx.moveTo(128, 60); ctx.bezierCurveTo(160, 125, 180, 200, 180, 256); 
+            ctx.lineTo(76, 256); ctx.bezierCurveTo(76, 200, 96, 125, 128, 60); ctx.fill();
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping; tex.offset.x = 0.5;
+            return tex;
+        }
+
+        function createCharacters() {
+            // CORGI
+            corgiGroup = new THREE.Group();
+            const matOrange = new THREE.MeshStandardMaterial({ color: 0xD28D4D, roughness: 0.8 });
+            const matWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+            const matBlack = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4 });
+            
+            const cBody = new THREE.Mesh(new THREE.SphereGeometry(1.2, 32, 32), matOrange);
+            cBody.scale.set(0.75, 0.7, 1.2); cBody.position.y = 0.8;
+            cBody.castShadow = true; cBody.receiveShadow = true;
+            
+            const cBelly = new THREE.Mesh(new THREE.SphereGeometry(1.1, 32, 32), matWhite);
+            cBelly.scale.set(0.78, 0.4, 1.25); cBelly.position.y = 0.5;
+            
+            const cHeadGroup = new THREE.Group(); cHeadGroup.position.set(0, 1.5, 1.1);
+            const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 32), matOrange);
+            cHead.scale.set(1.05, 0.95, 1.0); cHead.castShadow = true;
+            
+            const cSnout = new THREE.Mesh(new THREE.SphereGeometry(0.45, 32, 32), matWhite);
+            cSnout.scale.set(1.1, 0.8, 1.2); cSnout.position.set(0, -0.2, 0.65);
+            
+            const cNose = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), matBlack);
+            cNose.scale.set(1.2, 0.8, 0.6); cNose.position.set(0, 0.1, 0.42); cSnout.add(cNose);
+
+            const cEyeGeo = new THREE.SphereGeometry(0.1, 16, 16);
+            const cEyeL = new THREE.Mesh(cEyeGeo, matBlack); cEyeL.position.set(0.25, 0.15, 0.85);
+            const cEyeR = new THREE.Mesh(cEyeGeo, matBlack); cEyeR.position.set(-0.25, 0.15, 0.85);
+            
+            const matCEar = new THREE.MeshStandardMaterial({ map: createEarTexture('#D28D4D', '#F472B6') });
+            const cEarGeo = new THREE.ConeGeometry(0.4, 1.2, 16);
+            const cEarL = new THREE.Mesh(cEarGeo, matCEar); cEarL.position.set(0.5, 0.8, -0.1); cEarL.rotation.z = -0.3;
+            const cEarR = new THREE.Mesh(cEarGeo, matCEar); cEarR.position.set(-0.5, 0.8, -0.1); cEarR.rotation.z = 0.3;
+            
+            corgiTail = new THREE.Group();
+            corgiTail.position.set(0, 0.6, -1.1); 
+            const tailCanvas = document.createElement('canvas');
+            tailCanvas.width = 256; tailCanvas.height = 256;
+            const tailCtx = tailCanvas.getContext('2d');
+            tailCtx.fillStyle = '#D28D4D'; tailCtx.fillRect(0, 0, 256, 256);
+            tailCtx.fillStyle = '#ffffff'; tailCtx.fillRect(0, 156, 256, 100);
+            const tailTex = new THREE.CanvasTexture(tailCanvas);
+            const matTail = new THREE.MeshStandardMaterial({ map: tailTex, roughness: 0.9 });
+            const cTailMesh = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32), matTail);
+            cTailMesh.scale.set(1, 3.0, 1); cTailMesh.rotation.x = Math.PI / 2; cTailMesh.position.set(0, 0, -0.8); 
+            corgiTail.add(cTailMesh);
+            corgiTail.rotation.x = Math.PI / 6;
+
+            cHeadGroup.add(cHead, cSnout, cEarL, cEarR, cEyeL, cEyeR);
+            corgiGroup.add(cBody, cBelly, cHeadGroup, corgiTail);
+            corgiGroup.position.set(PLAYER_X, 0, 0);
+            corgiGroup.rotation.y = Math.PI / 2;
+            corgiGroup.scale.set(1.2, 1.2, 1.2);
+            scene.add(corgiGroup);
+
+            // CAT
+            catGroup = new THREE.Group();
+            const matBaseWhite = new THREE.MeshStandardMaterial({ color: 0xF5F7FA, roughness: 0.9 }); 
+            const matPureWhite = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.9 });
+            const matBlue = new THREE.MeshStandardMaterial({ color: 0x1E90FF, roughness: 0.2 }); 
+            const matPink = new THREE.MeshStandardMaterial({ color: 0xF472B6, roughness: 0.7 });
+            
+            const ctBody = new THREE.Mesh(new THREE.SphereGeometry(1.4, 32, 32), matBaseWhite);
+            ctBody.position.set(0, 1.0, 0); ctBody.scale.set(0.9, 0.95, 1.3);
+            ctBody.castShadow = true; ctBody.receiveShadow = true;
+            
+            const ctHeadGroup = new THREE.Group(); ctHeadGroup.position.set(0, 1.8, 1.1);
+            const ctHead = new THREE.Mesh(new THREE.SphereGeometry(1.0, 32, 32), matBaseWhite);
+            ctHead.scale.set(1.1, 0.95, 1.0); ctHead.castShadow = true;
+            
+            const matCatEar = new THREE.MeshStandardMaterial({ map: createEarTexture('#8a97a8', '#F472B6') });
+            const ctEarL = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.7, 16), matCatEar);
+            ctEarL.position.set(0.4, 0.8, -0.1); ctEarL.rotation.z = -0.2;
+            const ctEarR = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.7, 16), matCatEar);
+            ctEarR.position.set(-0.4, 0.8, -0.1); ctEarR.rotation.z = 0.2;
+            
+            const ctMuzzle = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32), matPureWhite);
+            ctMuzzle.position.set(0, -0.15, 0.95); ctMuzzle.scale.set(1.4, 0.9, 0.4); 
+
+            const ctEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), matBlue);
+            ctEyeL.scale.set(1.0, 1.0, 0.1); ctEyeL.position.set(0.3, 0.15, 0.95);
+            const ctEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), matBlue);
+            ctEyeR.scale.set(1.0, 1.0, 0.1); ctEyeR.position.set(-0.3, 0.15, 0.95);
+
+            const ctNose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 16), matPink);
+            ctNose.scale.set(1.3, 0.8, 0.2); ctNose.position.set(0, -0.05, 1.12);
+            
+            catTail = new THREE.Group();
+            catTail.position.set(0, 0.5, -1.2); 
+            const ctTailMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 32, 32), matBaseWhite);
+            ctTailMesh.scale.set(1, 1, 4.5); ctTailMesh.position.set(0, 0.5, -1.0); ctTailMesh.rotation.x = Math.PI / 4;
+            catTail.add(ctTailMesh);
+
+            ctHeadGroup.add(ctHead, ctEarL, ctEarR, ctMuzzle, ctEyeL, ctEyeR, ctNose);
+            catGroup.add(ctBody, ctHeadGroup, catTail);
+            catGroup.position.set(AI_X, 0, 0); 
+            catGroup.rotation.y = -Math.PI / 2;
+            catGroup.scale.set(1.2, 1.2, 1.2);
+            scene.add(catGroup);
+
+            // MONKEY TREE & MONKEY
+            createMonkeyTree();
+            createMonkey();
+        }
+
+        function init3D() {
+            const container = document.getElementById('game-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB);
+            scene.fog = new THREE.Fog(0x87CEEB, 15, 32);
+            
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 11, 21);
+            camera.lookAt(0, 1.2, 0);
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+            
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffdfb0, 1.1);
+            dirLight.position.set(6, 18, 12);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.left = -16;
+            dirLight.shadow.camera.right = 16;
+            dirLight.shadow.camera.top = 16;
+            dirLight.shadow.camera.bottom = -16;
+            scene.add(dirLight);
+
+            createMeadow();
+            createCharacters();
+            
+            window.addEventListener('resize', onWindowResize, false);
+            setupInput();
+            
+            animate();
+        }
+
+        function setupInput() {
+            window.addEventListener('keydown', (e) => {
+                if(currentState !== GAME_STATES.PLAYING) return;
+                if(e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
+                if(e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
+                if(e.code === 'Space') { e.preventDefault(); throwItem('player'); }
+            });
+            window.addEventListener('keyup', (e) => {
+                if(e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+                if(e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
+            });
+
+            const btnUp = document.getElementById('btn-up');
+            const btnDown = document.getElementById('btn-down');
+            const btnThrow = document.getElementById('btn-throw');
+
+            const addTouch = (el, key) => {
+                el.addEventListener('touchstart', (e) => { e.preventDefault(); touchControls[key] = true; });
+                el.addEventListener('touchend', (e) => { e.preventDefault(); touchControls[key] = false; });
+                el.addEventListener('mousedown', (e) => { e.preventDefault(); touchControls[key] = true; });
+                el.addEventListener('mouseup', (e) => { e.preventDefault(); touchControls[key] = false; });
+                el.addEventListener('mouseleave', (e) => { e.preventDefault(); touchControls[key] = false; });
+            };
+
+            addTouch(btnUp, 'up');
+            addTouch(btnDown, 'down');
+            
+            btnThrow.addEventListener('touchstart', (e) => { e.preventDefault(); if(currentState === GAME_STATES.PLAYING) throwItem('player'); });
+            btnThrow.addEventListener('mousedown', (e) => { e.preventDefault(); if(currentState === GAME_STATES.PLAYING) throwItem('player'); });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix;
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Create standard candy/flower projectile for Player & AI
+        function createProjectileMesh() {
+            const rand = Math.random();
+            let mesh;
+            if (rand < 0.33) {
+                const colors = [0xFF8C00, 0xFF6347, 0xCD5C5C]; 
+                mesh = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.32),
+                    new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.5 })
+                );
+            } else if (rand < 0.66) {
+                mesh = new THREE.Mesh(
+                    new THREE.OctahedronGeometry(0.4, 0),
+                    new THREE.MeshNormalMaterial({ flatShading: true })
+                );
+            } else {
+                const group = new THREE.Group();
+                const petalColors = [0xFF69B4, 0x00BFFF, 0x32CD32, 0xFF1493, 0x9370DB];
+                const pMat = new THREE.MeshStandardMaterial({ color: petalColors[Math.floor(Math.random()*petalColors.length)], roughness: 0.4 });
+                for(let i=0; i<5; i++) {
+                    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), pMat);
+                    const angle = (i / 5) * Math.PI * 2;
+                    petal.position.set(Math.cos(angle)*0.25, Math.sin(angle)*0.25, 0);
+                    group.add(petal);
+                }
+                const center = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({color: 0xFFD700}));
+                group.add(center);
+                mesh = group;
+            }
+            mesh.castShadow = true;
+            return mesh;
+        }
+
+        // Create 3D Curved Banana for Monkey
+        function createBananaMesh() {
+            const bananaGroup = new THREE.Group();
+
+            const bananaCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.45, 0.15, 0),
+                new THREE.Vector3(-0.2, -0.1, 0),
+                new THREE.Vector3(0.2, -0.1, 0),
+                new THREE.Vector3(0.45, 0.2, 0)
+            ]);
+
+            const bananaMat = new THREE.MeshStandardMaterial({ color: 0xFFE135, roughness: 0.4 });
+            const bananaGeo = new THREE.TubeGeometry(bananaCurve, 16, 0.13, 8, false);
+            const body = new THREE.Mesh(bananaGeo, bananaMat);
+            bananaGroup.add(body);
+
+            // Dark tip
+            const tipMat = new THREE.MeshStandardMaterial({ color: 0x4A2E12, roughness: 0.8 });
+            const tip1 = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), tipMat);
+            tip1.position.set(-0.48, 0.18, 0);
+            const tip2 = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), tipMat);
+            tip2.position.set(0.48, 0.24, 0);
+            bananaGroup.add(tip1, tip2);
+
+            bananaGroup.scale.set(1.2, 1.2, 1.2);
+            bananaGroup.castShadow = true;
+            return bananaGroup;
+        }
+
+        // Throwing Logic
+        function throwItem(source, targetX = 0, targetZ = 0) {
+            if (source === 'player') {
+                playSound('throwPlayer');
+                const thrower = playerMesh;
+                const originalY = thrower.position.y;
+                thrower.position.y = originalY + 1;
+                setTimeout(() => { if(thrower) thrower.position.y = originalY; }, 150);
+
+                const mesh = createProjectileMesh();
+                const startX = PLAYER_X + 1.5;
+                const startZ = thrower.position.z;
+                mesh.position.set(startX, 2, startZ);
+                scene.add(mesh);
+                
+                const speed = 0.42 + Math.random() * 0.08;
+                projectiles.push({
+                    mesh: mesh,
+                    source: 'player',
+                    vx: speed,
+                    vy: 0.1,
+                    vz: (Math.random() - 0.5) * 0.06,
+                    rotX: Math.random() * 0.2,
+                    rotY: Math.random() * 0.2
+                });
+            } else if (source === 'ai') {
+                playSound('throwAI');
+                const thrower = aiMesh;
+                const originalY = thrower.position.y;
+                thrower.position.y = originalY + 1;
+                setTimeout(() => { if(thrower) thrower.position.y = originalY; }, 150);
+
+                const mesh = createProjectileMesh();
+                const startX = AI_X - 1.5;
+                const startZ = thrower.position.z;
+                mesh.position.set(startX, 2, startZ);
+                scene.add(mesh);
+                
+                const speed = 0.42 + Math.random() * 0.08;
+                projectiles.push({
+                    mesh: mesh,
+                    source: 'ai',
+                    vx: -speed,
+                    vy: 0.1,
+                    vz: (Math.random() - 0.5) * 0.06,
+                    rotX: Math.random() * 0.2,
+                    rotY: Math.random() * 0.2
+                });
+            } else if (source === 'monkey') {
+                // Monkey throws a banana towards targeted player or AI
+                playSound('throwMonkey');
+                if (Math.random() < 0.5) playSound('monkeyOoh');
+
+                // Monkey jump animation
+                monkeyGroup.position.y = MONKEY_Y + 0.8;
+                setTimeout(() => { if(monkeyGroup) monkeyGroup.position.y = MONKEY_Y; }, 160);
+
+                const mesh = createBananaMesh();
+                const startX = monkeyGroup.position.x;
+                const startY = monkeyGroup.position.y + 1.2;
+                const startZ = monkeyGroup.position.z + 0.5;
+                mesh.position.set(startX, startY, startZ);
+                scene.add(mesh);
+
+                const dx = targetX - startX;
+                const dz = targetZ - startZ;
+                const dist = Math.sqrt(dx*dx + dz*dz);
+                const speed = 0.36 + Math.random() * 0.05;
+                const timeToHit = dist / speed;
+
+                projectiles.push({
+                    mesh: mesh,
+                    source: 'monkey',
+                    isBanana: true,
+                    vx: (dx / dist) * speed,
+                    vy: 0.16, // higher arc
+                    vz: (dz / dist) * speed,
+                    rotX: 0.15,
+                    rotY: 0.25
+                });
+            }
+        }
+
+        // Particle explosion
+        function createExplosion(pos, isBanana = false) {
+            const color = isBanana ? 0xFFE135 : 0xffaa00;
+            const geo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+            const mat = new THREE.MeshBasicMaterial({ color: color });
+            
+            for(let i=0; i<12; i++) {
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.copy(pos);
+                scene.add(mesh);
+                particles.push({
+                    mesh: mesh,
+                    vx: (Math.random() - 0.5) * 0.35,
+                    vy: Math.random() * 0.35,
+                    vz: (Math.random() - 0.5) * 0.35,
+                    life: 1.0
+                });
+            }
+        }
+
+        function updateHPBar(elementId, hp, max = MAX_HP) {
+            const bar = document.getElementById(elementId);
+            const percent = (hp / max) * 100;
+            bar.style.width = `${Math.max(0, percent)}%`;
+            
+            if (percent > 60) bar.className = 'hp-fill bg-green-400';
+            else if (percent > 30) bar.className = 'hp-fill bg-yellow-400';
+            else bar.className = 'hp-fill bg-red-500';
+        }
+
+        function trigger3DFlash(group) {
+            group.traverse((child) => {
+                if (child.isMesh && child.material) {
+                    if (!child.userData.origEmissive) {
+                        child.userData.origEmissive = child.material.emissive ? child.material.emissive.clone() : new THREE.Color(0x000000);
+                    }
+                    child.material.emissive = new THREE.Color(0xff3333);
+                    setTimeout(() => {
+                        if (child.material) child.material.emissive = child.userData.origEmissive;
+                    }, 160);
+                }
+            });
+        }
+
+        function handleHit(targetStr, isBanana = false) {
+            if (isBanana) {
+                playSound('bananaHit');
+            } else {
+                playSound('hit');
+            }
+            
+            if (targetStr === 'player') {
+                const hitAnimal = playerTeam;
+                playSound(hitAnimal === 'corgi' ? 'bark' : 'meow');
+                playerHP--;
+                updateHPBar('player-hp-bar', playerHP, MAX_HP);
+                trigger3DFlash(playerMesh);
+                playerMesh.scale.set(1.4, 0.8, 1.4);
+                setTimeout(() => playerMesh.scale.set(1.2, 1.2, 1.2), 200);
+                
+                document.body.classList.add('hit-flash');
+                setTimeout(() => document.body.classList.remove('hit-flash'), 300);
+            } else if (targetStr === 'ai') {
+                const hitAnimal = (playerTeam === 'corgi') ? 'cat' : 'corgi';
+                playSound(hitAnimal === 'corgi' ? 'bark' : 'meow');
+                aiHP--;
+                updateHPBar('ai-hp-bar', aiHP, MAX_HP);
+                trigger3DFlash(aiMesh);
+                aiMesh.scale.set(1.4, 0.8, 1.4);
+                setTimeout(() => aiMesh.scale.set(1.2, 1.2, 1.2), 200);
+            } else if (targetStr === 'monkey') {
+                playSound('monkeyOoh');
+                monkeyHP--;
+                updateHPBar('monkey-hp-bar', monkeyHP, MONKEY_MAX_HP);
+                trigger3DFlash(monkeyGroup);
+                monkeyGroup.scale.set(1.3, 0.7, 1.3);
+                setTimeout(() => monkeyGroup.scale.set(1.1, 1.1, 1.1), 200);
+
+                if (monkeyHP <= 0 && monkeyAlive) {
+                    monkeyAlive = false;
+                    document.getElementById('hud-monkey-name').innerText = "搗蛋猴 (暈倒了 💫)";
+                    // Monkey dizziness animation
+                    monkeyGroup.rotation.z = Math.PI / 2;
+                    monkeyGroup.position.y = MONKEY_Y - 0.5;
+                }
+            }
+
+            if (playerHP <= 0 || aiHP <= 0) {
+                endGame(playerHP > 0);
+            }
+        }
+
+        function updateAI(dt) {
+            aiMoveTimer -= dt;
+            aiThrowTimer -= dt;
+
+            if (aiMoveTimer <= 0) {
+                aiMoveTimer = 1000 + Math.random() * 2000;
+                if (Math.random() < 0.7) {
+                    aiTargetZ = playerMesh.position.z + (Math.random() - 0.5) * 2;
+                } else {
+                    aiTargetZ = (Math.random() - 0.5) * COURT_WIDTH;
+                }
+                aiTargetZ = Math.max(-COURT_WIDTH/2, Math.min(COURT_WIDTH/2, aiTargetZ));
+            }
+
+            const diff = aiTargetZ - aiMesh.position.z;
+            if (Math.abs(diff) > 0.1) {
+                aiMesh.position.z += Math.sign(diff) * MOVE_SPEED * 0.8;
+            }
+
+            const throwInterval = 1000 + (aiHP / MAX_HP) * 1500; 
+            if (aiThrowTimer <= 0) {
+                throwItem('ai');
+                aiThrowTimer = throwInterval + Math.random() * 500;
+            }
+        }
+
+        function updateMonkey(dt) {
+            if (!monkeyAlive) return;
+
+            monkeyThrowTimer -= dt;
+            monkeyMoveTimer -= dt;
+
+            // Monkey slight swaying/patrol along Z on tree
+            if (monkeyMoveTimer <= 0) {
+                monkeyMoveTimer = 1500 + Math.random() * 2000;
+                monkeyTargetZ = (Math.random() - 0.5) * 4;
+            }
+            const diffZ = monkeyTargetZ - monkeyGroup.position.z;
+            if (Math.abs(diffZ) > 0.05) {
+                monkeyGroup.position.z += Math.sign(diffZ) * 0.04;
+            }
+
+            // Monkey throw banana at Dog or Cat (50/50 chance)
+            if (monkeyThrowTimer <= 0) {
+                const targetPlayer = Math.random() < 0.5;
+                const target = targetPlayer ? playerMesh : aiMesh;
+                const targetLeadZ = target.position.z + (Math.random() - 0.5) * 1.5;
+                const targetX = targetPlayer ? PLAYER_X : AI_X;
+                
+                throwItem('monkey', targetX, targetLeadZ);
+                monkeyThrowTimer = 2200 + Math.random() * 1800; // throws every 2.2~4.0s
+            }
+        }
+
+        let lastTime = 0;
+        function animate(time = 0) {
+            requestAnimationFrame(animate);
+            
+            const dt = time - lastTime;
+            lastTime = time;
+
+            if (currentState === GAME_STATES.PLAYING) {
+                // Player Movement
+                let moveZ = 0;
+                if (keys.up || touchControls.up) moveZ -= MOVE_SPEED;
+                if (keys.down || touchControls.down) moveZ += MOVE_SPEED;
+                
+                playerMesh.position.z += moveZ;
+                playerMesh.position.z = Math.max(-COURT_WIDTH/2, Math.min(COURT_WIDTH/2, playerMesh.position.z));
+
+                // AI Logic & Monkey Logic
+                updateAI(dt);
+                updateMonkey(dt);
+
+                // Projectiles Handling
+                for (let i = projectiles.length - 1; i >= 0; i--) {
+                    let p = projectiles[i];
+                    p.mesh.position.x += p.vx;
+                    p.mesh.position.y += p.vy;
+                    p.mesh.position.z += p.vz;
+                    p.vy -= 0.0055; // Gravity
+                    
+                    p.mesh.rotation.x += p.rotX;
+                    p.mesh.rotation.y += p.rotY;
+
+                    let remove = false;
+                    const hitRadius2D = 1.6;
+
+                    if (p.source === 'player') {
+                        // Can hit AI
+                        const dx = p.mesh.position.x - aiMesh.position.x;
+                        const dz = p.mesh.position.z - aiMesh.position.z;
+                        if (Math.sqrt(dx*dx + dz*dz) < hitRadius2D && p.mesh.position.y < 3.5) {
+                            handleHit('ai');
+                            createExplosion(p.mesh.position);
+                            remove = true;
+                        }
+                        // Can also hit Monkey in center!
+                        if (!remove && monkeyAlive) {
+                            const dmx = p.mesh.position.x - monkeyGroup.position.x;
+                            const dmy = p.mesh.position.y - monkeyGroup.position.y;
+                            const dmz = p.mesh.position.z - monkeyGroup.position.z;
+                            if (Math.sqrt(dmx*dmx + dmy*dmy + dmz*dmz) < 1.8) {
+                                handleHit('monkey');
+                                createExplosion(p.mesh.position);
+                                remove = true;
+                            }
+                        }
+                    } else if (p.source === 'ai') {
+                        // Can hit Player
+                        const dx = p.mesh.position.x - playerMesh.position.x;
+                        const dz = p.mesh.position.z - playerMesh.position.z;
+                        if (Math.sqrt(dx*dx + dz*dz) < hitRadius2D && p.mesh.position.y < 3.5) {
+                            handleHit('player');
+                            createExplosion(p.mesh.position);
+                            remove = true;
+                        }
+                        // AI can also accidentally hit Monkey
+                        if (!remove && monkeyAlive) {
+                            const dmx = p.mesh.position.x - monkeyGroup.position.x;
+                            const dmy = p.mesh.position.y - monkeyGroup.position.y;
+                            const dmz = p.mesh.position.z - monkeyGroup.position.z;
+                            if (Math.sqrt(dmx*dmx + dmy*dmy + dmz*dmz) < 1.8) {
+                                handleHit('monkey');
+                                createExplosion(p.mesh.position);
+                                remove = true;
+                            }
+                        }
+                    } else if (p.source === 'monkey') {
+                        // Monkey banana hits Player OR AI
+                        const dxP = p.mesh.position.x - playerMesh.position.x;
+                        const dzP = p.mesh.position.z - playerMesh.position.z;
+                        if (Math.sqrt(dxP*dxP + dzP*dzP) < hitRadius2D && p.mesh.position.y < 3.5) {
+                            handleHit('player', true);
+                            createExplosion(p.mesh.position, true);
+                            remove = true;
+                        }
+
+                        if (!remove) {
+                            const dxA = p.mesh.position.x - aiMesh.position.x;
+                            const dzA = p.mesh.position.z - aiMesh.position.z;
+                            if (Math.sqrt(dxA*dxA + dzA*dzA) < hitRadius2D && p.mesh.position.y < 3.5) {
+                                handleHit('ai', true);
+                                createExplosion(p.mesh.position, true);
+                                remove = true;
+                            }
+                        }
+                    }
+
+                    // Floor check or out of bounds
+                    if (p.mesh.position.y < 0 || Math.abs(p.mesh.position.x) > 18) {
+                        remove = true;
+                    }
+
+                    if (remove) {
+                        scene.remove(p.mesh);
+                        if(p.mesh.geometry) p.mesh.geometry.dispose();
+                        if(p.mesh.material) {
+                            if(Array.isArray(p.mesh.material)) p.mesh.material.forEach(m=>m.dispose());
+                            else p.mesh.material.dispose();
+                        }
+                        projectiles.splice(i, 1);
+                    }
+                }
+
+                // Particles
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    let part = particles[i];
+                    part.mesh.position.x += part.vx;
+                    part.mesh.position.y += part.vy;
+                    part.mesh.position.z += part.vz;
+                    part.vy -= 0.02;
+                    part.life -= 0.05;
+                    part.mesh.scale.setScalar(part.life);
+                    
+                    if (part.life <= 0) {
+                        scene.remove(part.mesh);
+                        part.mesh.geometry.dispose();
+                        part.mesh.material.dispose();
+                        particles.splice(i, 1);
+                    }
+                }
+
+                // Idle Animations
+                const breath = 1 + Math.sin(time * 0.005) * 0.02;
+                corgiGroup.scale.y = 1.2 * breath;
+                catGroup.scale.y = 1.2 * breath;
+                
+                if (corgiTail) corgiTail.rotation.y = Math.sin(time * 0.015) * 0.3;
+                if (catTail) catTail.rotation.y = Math.sin(time * 0.012) * 0.4;
+                if (monkeyTail && monkeyAlive) monkeyTail.rotation.y = Math.sin(time * 0.01) * 0.4;
+                if (monkeyAlive) monkeyGroup.rotation.y = Math.sin(time * 0.003) * 0.2;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function startGame(selectedRole) {
+            playSound('click');
+            playerTeam = selectedRole;
+            
+            const pNameEl = document.getElementById('hud-player-name');
+            const pIconEl = document.getElementById('hud-player-icon');
+            const aiNameEl = document.getElementById('hud-ai-name');
+            const aiIconEl = document.getElementById('hud-ai-icon');
+
+            if (playerTeam === 'corgi') {
+                pNameEl.innerText = "咕咕基 (你)";
+                pIconEl.className = "w-8 h-8 rounded-full bg-orange-400 flex items-center justify-center border-2 border-white shadow-md";
+                pIconEl.innerHTML = '<i class="fa-solid fa-dog text-white text-sm"></i>';
+                
+                aiNameEl.innerText = "喵喵貓 (電腦)";
+                aiIconEl.className = "w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center border-2 border-white shadow-md";
+                aiIconEl.innerHTML = '<i class="fa-solid fa-cat text-gray-700 text-sm"></i>';
+            } else {
+                pNameEl.innerText = "喵喵貓 (你)";
+                pIconEl.className = "w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center border-2 border-white shadow-md";
+                pIconEl.innerHTML = '<i class="fa-solid fa-cat text-gray-700 text-sm"></i>';
+                
+                aiNameEl.innerText = "咕咕基 (電腦)";
+                aiIconEl.className = "w-8 h-8 rounded-full bg-orange-400 flex items-center justify-center border-2 border-white shadow-md";
+                aiIconEl.innerHTML = '<i class="fa-solid fa-dog text-white text-sm"></i>';
+            }
+
+            document.getElementById('menu-overlay').classList.add('opacity-0');
+            setTimeout(() => {
+                document.getElementById('menu-overlay').classList.add('hidden');
+                document.getElementById('hud').classList.remove('hidden');
+                if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+                    document.getElementById('mobile-controls').classList.remove('hidden');
+                }
+
+                resetGameVariables();
+                currentState = GAME_STATES.PLAYING;
+            }, 300);
+        }
+
+        function resetGameVariables() {
+            playerHP = MAX_HP;
+            aiHP = MAX_HP;
+            monkeyHP = MONKEY_MAX_HP;
+            monkeyAlive = true;
+            document.getElementById('hud-monkey-name').innerText = "搗蛋猴 (NPC)";
+
+            updateHPBar('player-hp-bar', playerHP, MAX_HP);
+            updateHPBar('ai-hp-bar', aiHP, MAX_HP);
+            updateHPBar('monkey-hp-bar', monkeyHP, MONKEY_MAX_HP);
+            
+            if (playerTeam === 'corgi') {
+                playerMesh = corgiGroup;
+                aiMesh = catGroup;
+            } else {
+                playerMesh = catGroup;
+                aiMesh = corgiGroup;
+            }
+            
+            playerMesh.position.set(PLAYER_X, 0, 0);
+            playerMesh.rotation.y = Math.PI / 2;
+            
+            aiMesh.position.set(AI_X, 0, 0);
+            aiMesh.rotation.y = -Math.PI / 2;
+
+            if (monkeyGroup) {
+                monkeyGroup.position.set(MONKEY_X, MONKEY_Y, MONKEY_Z);
+                monkeyGroup.rotation.set(0, 0, 0);
+            }
+
+            projectiles.forEach(p => scene.remove(p.mesh));
+            projectiles = [];
+        }
+
+        function endGame(playerWon) {
+            currentState = GAME_STATES.GAMEOVER;
+            
+            playSound(playerWon ? 'win' : 'lose');
+            
+            const overlay = document.getElementById('game-over-overlay');
+            const title = document.getElementById('result-title');
+            const desc = document.getElementById('result-desc');
+            const icon = document.getElementById('winner-icon');
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('mobile-controls').classList.add('hidden');
+
+            overlay.classList.remove('hidden');
+            void overlay.offsetWidth; 
+            overlay.classList.remove('opacity-0');
+
+            const pName = playerTeam === 'corgi' ? '咕咕基' : '喵喵貓';
+            const aiName = playerTeam === 'corgi' ? '喵喵貓' : '咕咕基';
+            const pEmoji = playerTeam === 'corgi' ? '🐶' : '🐱';
+            const aiEmoji = playerTeam === 'corgi' ? '🙀' : '😵';
+
+            if (playerWon) {
+                title.innerText = "YOU WIN!";
+                title.className = "text-4xl md:text-5xl font-bold title-text mb-2 text-yellow-400";
+                desc.innerText = `${pName}大獲全勝！避開香蕉並擊倒了對手！`;
+                icon.innerText = `🏆${pEmoji}`;
+            } else {
+                title.innerText = "GAME OVER";
+                title.className = "text-4xl md:text-5xl font-bold title-text mb-2 text-red-500";
+                desc.innerText = `${aiName}獲勝！${pName}被香蕉與糖果擊倒了。`;
+                icon.innerText = `${aiEmoji}`;
+            }
+        }
+
+        function resetGameToMenu() {
+            playSound('click');
+            const gameOverOverlay = document.getElementById('game-over-overlay');
+            gameOverOverlay.classList.add('opacity-0');
+            
+            setTimeout(() => {
+                gameOverOverlay.classList.add('hidden');
+                
+                const menuOverlay = document.getElementById('menu-overlay');
+                menuOverlay.classList.remove('hidden');
+                void menuOverlay.offsetWidth;
+                menuOverlay.classList.remove('opacity-0');
+                
+                resetGameVariables();
+                currentState = GAME_STATES.MENU;
+            }, 500);
+        }
+
+        window.addEventListener('DOMContentLoaded', init3D);
+    </script>
+</body>
+</html>
