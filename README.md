@@ -1,5 +1,7 @@
 # 🌈 AI 小遊戲作品集
 
+👉 **[Visit Site — 線上遊玩](https://jnyang6270-art.github.io/AI-Games/)**
+
 一系列使用 AI 輔助開發的互動式小遊戲，採用純前端技術（HTML / CSS / JavaScript）打造，無需後端即可遊玩。
 
 ## 🎮 遊戲列表
