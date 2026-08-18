@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 小遊戲作品集</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* ===== Reset & Base ===== */
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --rainbow: linear-gradient(
+                135deg,
+                #ff0000, #ff8800, #ffdd00,
+                #22cc00, #00aaff, #6644ff, #cc44ff
+            );
+            --rainbow-wide: linear-gradient(
+                90deg,
+                #ff0000, #ff8800, #ffdd00,
+                #22cc00, #00aaff, #6644ff, #cc44ff,
+                #ff0000
+            );
+            --card-bg: rgba(255, 255, 255, 0.10);
+            --card-border: rgba(255, 255, 255, 0.18);
+            --text-primary: #ffffff;
+            --text-secondary: #d0d0e0;
+        }
+
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460, #1a1a2e);
+            background-size: 400% 400%;
+            animation: bg-shift 12s ease infinite;
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        @keyframes bg-shift {
+            0%, 100% { background-position: 0% 50%; }
+            50%      { background-position: 100% 50%; }
+        }
+
+        /* ===== Animated Background Particles (Rainbow) ===== */
+        .bg-particles {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .bg-particles span {
+            position: absolute;
+            display: block;
+            border-radius: 50%;
+            animation: float-up linear infinite;
+            opacity: 0;
+        }
+
+        @keyframes float-up {
+            0% {
+                transform: translateY(100vh) scale(0);
+                opacity: 0;
+            }
+            10% { opacity: 0.7; }
+            90% { opacity: 0.7; }
+            100% {
+                transform: translateY(-10vh) scale(1);
+                opacity: 0;
+            }
+        }
+
+        /* ===== Rainbow Divider Line ===== */
+        .rainbow-line {
+            width: 120px;
+            height: 4px;
+            margin: 16px auto 0;
+            border-radius: 2px;
+            background: var(--rainbow-wide);
+            background-size: 200% 100%;
+            animation: shimmer 3s linear infinite;
+        }
+
+        @keyframes shimmer {
+            0%   { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+
+        /* ===== Header ===== */
+        header {
+            position: relative;
+            z-index: 1;
+            text-align: center;
+            padding: 60px 20px 20px;
+        }
+
+        header h1 {
+            font-size: 2.8rem;
+            font-weight: 900;
+            background: var(--rainbow-wide);
+            background-size: 200% 100%;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: shimmer 4s linear infinite;
+            letter-spacing: 2px;
+            margin-bottom: 12px;
+        }
+
+        header p {
+            font-size: 1.1rem;
+            color: var(--text-secondary);
+            font-weight: 400;
+        }
+
+        /* ===== Main Grid ===== */
+        main {
+            position: relative;
+            z-index: 1;
+            max-width: 960px;
+            margin: 40px auto 80px;
+            padding: 0 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 28px;
+        }
+
+        /* ===== Card with Rainbow Border ===== */
+        .card {
+            position: relative;
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 36px 28px 28px;
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            border: 2px solid transparent;
+            background-clip: padding-box;
+            overflow: visible;
+        }
+
+        /* Rainbow border via pseudo-element */
+        .card::before {
+            content: '';
+            position: absolute;
+            inset: -2px;
+            border-radius: 22px;
+            background: var(--rainbow-wide);
+            background-size: 300% 100%;
+            animation: shimmer 4s linear infinite;
+            z-index: -1;
+            opacity: 0.5;
+            transition: opacity 0.3s ease;
+        }
+
+        /* Inner solid background to cover the gradient behind content */
+        .card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 20px;
+            background: rgba(20, 20, 45, 0.85);
+            z-index: -1;
+        }
+
+        .card:hover {
+            transform: translateY(-6px);
+            box-shadow:
+                0 12px 40px rgba(255, 0, 0, 0.10),
+                0 12px 40px rgba(0, 170, 255, 0.10),
+                0 12px 40px rgba(102, 68, 255, 0.10);
+        }
+
+        .card:hover::before {
+            opacity: 1;
+        }
+
+        /* Card Icon / Emoji */
+        .card-icon {
+            font-size: 3.2rem;
+            margin-bottom: 18px;
+            line-height: 1;
+            filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.3));
+        }
+
+        /* Card Title */
+        .card-title {
+            font-size: 1.35rem;
+            font-weight: 700;
+            margin-bottom: 10px;
+            color: var(--text-primary);
+        }
+
+        /* Card Description */
+        .card-desc {
+            font-size: 0.92rem;
+            color: var(--text-secondary);
+            line-height: 1.6;
+            margin-bottom: 24px;
+            flex-grow: 1;
+        }
+
+        /* ===== Rainbow Button ===== */
+        .btn-play {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 28px;
+            border: none;
+            border-radius: 50px;
+            background: var(--rainbow-wide);
+            background-size: 200% 100%;
+            animation: shimmer 3s linear infinite;
+            color: #fff;
+            font-size: 1rem;
+            font-weight: 700;
+            font-family: inherit;
+            cursor: pointer;
+            text-decoration: none;
+            transition: transform 0.25s ease, box-shadow 0.25s ease;
+            box-shadow: 0 4px 20px rgba(102, 68, 255, 0.3);
+            text-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+
+        .btn-play:hover {
+            transform: scale(1.06);
+            box-shadow:
+                0 6px 28px rgba(255, 0, 0, 0.2),
+                0 6px 28px rgba(0, 170, 255, 0.2),
+                0 6px 28px rgba(102, 68, 255, 0.2);
+        }
+
+        .btn-play:active {
+            transform: scale(0.97);
+        }
+
+        .btn-play svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
+        }
+
+        /* ===== Footer ===== */
+        footer {
+            position: relative;
+            z-index: 1;
+            text-align: center;
+            padding: 24px 20px 36px;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+        }
+
+        /* ===== RWD ===== */
+        @media (max-width: 640px) {
+            header { padding: 40px 16px 12px; }
+            header h1 { font-size: 2rem; }
+            header p { font-size: 0.95rem; }
+            main {
+                grid-template-columns: 1fr;
+                gap: 20px;
+                padding: 0 16px;
+                margin: 28px auto 60px;
+            }
+            .card { padding: 28px 20px 22px; }
+            .card-icon { font-size: 2.6rem; }
+        }
+
+        @media (min-width: 641px) and (max-width: 900px) {
+            header h1 { font-size: 2.3rem; }
+            main { grid-template-columns: repeat(2, 1fr); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Background Particles -->
+    <div class="bg-particles" id="particles"></div>
+
+    <!-- Header -->
+    <header>
+        <h1>🌈 AI 小遊戲作品集</h1>
+        <p>精選互動小遊戲，點擊卡片即可開始遊玩！</p>
+        <div class="rainbow-line"></div>
+    </header>
+
+    <!-- Game Cards -->
+    <main id="game-grid"></main>
+
+    <!-- Footer -->
+    <footer>
+        © 2026 AI 小遊戲作品集 — Made with 🌈
+    </footer>
+
+    <script>
+        // ===== Game Data =====
+        const games = [
+            {
+                title: '3D 貓狗大作戰',
+                desc: '在 3D 戰場上操控貓咪或狗狗進行對戰，體驗刺激的立體戰鬥！',
+                icon: '🐱🐶',
+                url: '3d.html'
+            },
+            {
+                title: 'Live2D 寵物陪伴時鐘 & 倒數計時器',
+                desc: '可愛的 Live2D 寵物陪你看時間、設定倒數計時，讓時間管理變得有趣！',
+                icon: '⏰🐾',
+                url: 'live2d_clock_timer.html'
+            }
+        ];
+
+        // ===== Render Cards =====
+        const grid = document.getElementById('game-grid');
+
+        games.forEach(game => {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.innerHTML = `
+                <div class="card-icon">${game.icon}</div>
+                <div class="card-title">${game.title}</div>
+                <div class="card-desc">${game.desc}</div>
+                <a class="btn-play" href="${game.url}" target="_blank" rel="noopener noreferrer">
+                    <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    開啟遊戲
+                </a>
+            `;
+            grid.appendChild(card);
+        });
+
+        // ===== Rainbow Background Particles =====
+        const particlesContainer = document.getElementById('particles');
+        const PARTICLE_COUNT = 25;
+        const rainbowColors = [
+            '#ff0000', '#ff4400', '#ff8800', '#ffcc00', '#ffdd00',
+            '#88dd00', '#22cc00', '#00cc88', '#00aaff',
+            '#4466ff', '#6644ff', '#9944ff', '#cc44ff', '#ff44aa'
+        ];
+
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const span = document.createElement('span');
+            const size = Math.random() * 8 + 4;
+            const color = rainbowColors[Math.floor(Math.random() * rainbowColors.length)];
+            span.style.width = `${size}px`;
+            span.style.height = `${size}px`;
+            span.style.background = color;
+            span.style.boxShadow = `0 0 ${size * 2}px ${color}`;
+            span.style.left = `${Math.random() * 100}%`;
+            span.style.animationDuration = `${Math.random() * 12 + 8}s`;
+            span.style.animationDelay = `${Math.random() * 10}s`;
+            particlesContainer.appendChild(span);
+        }
+    </script>
+</body>
+</html>

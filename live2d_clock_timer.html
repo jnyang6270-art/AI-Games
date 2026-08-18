@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live2D 寵物陪伴時鐘 & 倒數計時器</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Tone.js for synthesized sounds -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Three.js for true 3D rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        display: ['"Arial Rounded MT Bold"', 'Impact', 'sans-serif']
+                    },
+                    colors: {
+                        glass: {
+                            100: 'rgba(255, 255, 255, 0.1)',
+                            200: 'rgba(255, 255, 255, 0.2)',
+                            300: 'rgba(255, 255, 255, 0.3)',
+                        }
+                    },
+                    boxShadow: {
+                        'glass': '0 8px 32px 0 rgba(31, 38, 135, 0.37)',
+                        'glow': '0 0 20px rgba(255, 255, 255, 0.8), 0 0 40px rgba(255, 255, 255, 0.6)'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #fdf2f8;
+            font-family: 'Inter', sans-serif;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        #bg-container {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-image: url('https://duk.tw/A7ee20.jpg');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            z-index: -2;
+            overflow: hidden;
+        }
+
+        .ambient-bubble {
+            position: absolute;
+            bottom: -100px;
+            background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 1), rgba(255, 255, 255, 0.4));
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.8);
+            pointer-events: none;
+            animation: rise linear infinite;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.6);
+            z-index: -1;
+        }
+
+        @keyframes rise {
+            0% { transform: translateY(0) scale(0.5); opacity: 0; }
+            5% { opacity: 0.8; }
+            90% { opacity: 0.8; }
+            100% { transform: translateY(-120vh) scale(1.2); opacity: 0; }
+        }
+
+        .glass-panel {
+            background: rgba(190, 24, 93, 0.45); /* 深粉紅色 */
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px 0 rgba(190, 24, 93, 0.3);
+            border-radius: 1.5rem;
+        }
+
+        .clock-text {
+            font-family: 'Arial Rounded MT Bold', Impact, sans-serif;
+            font-weight: 900;
+            background: linear-gradient(to right, #ff6b6b, #feca57, #48dbfb, #ff9ff3);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            filter: drop-shadow(0px 10px 15px rgba(0,0,0,0.5)) drop-shadow(0px 0px 30px rgba(255,255,255,0.4));
+            animation: flowColors 5s linear infinite;
+            background-size: 200% auto;
+        }
+        
+        .timer-text {
+            font-family: 'Arial Rounded MT Bold', Impact, monospace;
+            background: linear-gradient(to right, #48dbfb, #ff9ff3, #feca57);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            animation: flowColors 3s linear infinite;
+            background-size: 200% auto;
+        }
+
+        @keyframes flowColors {
+            0% { background-position: 0% center; }
+            100% { background-position: 200% center; }
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 5;
+        }
+
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(0.5); opacity: 1; }
+            100% { transform: translateY(-150px) scale(1.5); opacity: 0; }
+        }
+        
+        @keyframes burstOut {
+            0% { transform: translate(0, 0) scale(0); opacity: 1; }
+            40% { transform: translate(calc(var(--tx) * 0.7), calc(var(--ty) * 0.8)) scale(1.5); opacity: 1; }
+            100% { transform: translate(var(--tx), calc(var(--ty) + 60px)) scale(0.5); opacity: 0; }
+        }
+        
+        .burst-particle {
+            position: absolute;
+            pointer-events: none;
+            z-index: 50;
+            font-size: 2rem;
+            animation: burstOut 1.2s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+        }
+
+        @keyframes hourglassFall {
+            0% { 
+                transform: translateY(-50px) rotate(0deg) scale(0.8); 
+                opacity: 0; 
+            }
+            10% {
+                opacity: 1;
+            }
+            80% { 
+                opacity: 0.8; 
+            }
+            100% { 
+                transform: translateY(calc(100vh + 50px)) rotate(360deg) scale(1.2); 
+                opacity: 0; 
+            }
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.5);
+            border-radius: 10px;
+        }
+
+        .view-section {
+            transition: opacity 0.4s ease, transform 0.4s ease;
+        }
+        .hidden-view {
+            opacity: 0; pointer-events: none; transform: scale(0.95);
+            position: absolute; top:0; left:0; right:0; bottom:0;
+        }
+        .active-view {
+            opacity: 1; pointer-events: auto; transform: scale(1);
+            position: absolute; top:0; left:0; right:0; bottom:0; z-index: 10;
+        }
+        
+        #toast-container {
+            position: fixed; top: 20px; right: 20px; z-index: 9999;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        .toast {
+            background: rgba(0,0,0,0.8); color: white; padding: 12px 24px;
+            border-radius: 8px; backdrop-filter: blur(4px);
+            animation: slideInRight 0.3s ease forwards, fadeOut 0.3s ease 2.7s forwards;
+            border-left: 4px solid #48dbfb;
+        }
+        @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+        
+        /* 新增：可愛彩色柔和閃光特效 */
+        @keyframes overlayFlash {
+            0% {
+                box-shadow: inset 0 0 8px rgba(255,255,255,0.3), 0 0 15px 4px rgba(255, 182, 193, 0.4);
+                background: rgba(255, 255, 255, 0.2);
+                opacity: 1;
+                transform: scale(1);
+            }
+            50% {
+                /* 融合粉紅、淺藍、鵝黃的柔和光暈 */
+                box-shadow: inset 0 0 4px rgba(255,255,255,0.2), 0 0 20px 8px rgba(135, 206, 235, 0.3), 0 0 25px 12px rgba(255, 228, 181, 0.2);
+                background: rgba(255, 255, 255, 0.1);
+            }
+            100% {
+                box-shadow: inset 0 0 0px rgba(255,255,255,0), 0 0 30px 15px rgba(221, 160, 221, 0);
+                background: transparent;
+                opacity: 0;
+                transform: scale(1.02);
+            }
+        }
+        .cute-flash-overlay {
+            animation: overlayFlash 0.6s ease-out forwards;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; margin: 0; 
+        }
+
+    </style>
+</head>
+<body class="text-white relative">
+
+    <div id="bg-container"></div>
+
+    <!-- MAIN VIEW: Clock & Pets -->
+    <main id="view-home" class="view-section active-view flex flex-col items-center justify-between p-6">
+        
+        <div class="glass-panel px-8 py-3 mt-4 flex items-center gap-3 animate-pulse" style="animation-duration: 3s;">
+            <i class="fa-solid fa-paw text-pink-400 text-xl"></i>
+            <span id="current-date" class="text-xl font-bold tracking-wider text-white/90"></span>
+        </div>
+
+        <div class="flex-1 w-full flex items-center justify-center relative overflow-hidden">
+            <!-- True 3D Canvas -->
+            <div id="canvas-container"></div>
+
+            <!-- Huge Central Clock -->
+            <div class="relative z-10 flex flex-col items-center pointer-events-none">
+                <div id="current-time" class="text-[15vw] leading-none clock-text tracking-tighter drop-shadow-[0_10px_20px_rgba(0,0,0,0.8)]">00:00</div>
+                <div id="current-seconds" class="text-4xl font-bold text-white/70 mt-[-20px] ml-[60%] animate-pulse">00</div>
+            </div>
+        </div>
+
+        <div class="glass-panel px-8 py-4 mb-6 flex gap-8 z-30">
+            <button onclick="triggerAction('pet')" class="flex flex-col items-center gap-2 group transition transform hover:scale-110 active:scale-95">
+                <div class="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center border border-white/50 group-hover:bg-pink-400/50 group-hover:shadow-[0_0_15px_rgba(244,114,182,0.8)] transition-all">
+                    <i class="fa-solid fa-hand-sparkles text-2xl text-white"></i>
+                </div>
+                <span class="text-sm font-bold text-white/90">摸摸</span>
+            </button>
+            <button onclick="triggerAction('feed')" class="flex flex-col items-center gap-2 group transition transform hover:scale-110 active:scale-95">
+                <div class="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center border border-white/50 group-hover:bg-yellow-400/50 group-hover:shadow-[0_0_15px_rgba(250,204,21,0.8)] transition-all">
+                    <i class="fa-solid fa-bone text-2xl text-white"></i>
+                </div>
+                <span class="text-sm font-bold text-white/90">餵食</span>
+            </button>
+            <button onclick="triggerAction('fetch')" class="flex flex-col items-center gap-2 group transition transform hover:scale-110 active:scale-95">
+                <div class="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center border border-white/50 group-hover:bg-green-400/50 group-hover:shadow-[0_0_15px_rgba(74,222,128,0.8)] transition-all">
+                    <i class="fa-solid fa-baseball text-2xl text-white"></i>
+                </div>
+                <span class="text-sm font-bold text-white/90">拋接</span>
+            </button>
+        </div>
+    </main>
+
+    <!-- SECONDARY VIEW: Countdown Timer -->
+    <main id="view-timer" class="view-section hidden-view flex flex-col items-center justify-center p-4 md:p-10 h-full overflow-y-auto relative">
+        
+        <!-- 沙漏動畫容器 (放在最底層) -->
+        <div id="hourglass-container" class="absolute inset-0 pointer-events-none overflow-hidden z-0"></div>
+
+        <div class="max-w-xl w-full mx-auto glass-panel p-8 md:p-12 flex flex-col gap-8 relative z-10 items-center text-center">
+            
+            <button onclick="switchView('home')" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/30 flex items-center justify-center transition z-30">
+                <i class="fa-solid fa-xmark text-xl"></i>
+            </button>
+
+            <div>
+                <h1 class="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-300 to-purple-300 mb-2">
+                    <i class="fa-solid fa-hourglass-half mr-2 text-blue-300"></i>倒數計時器
+                </h1>
+                <p class="text-sm text-white/70">專注工作或是休息一下吧！</p>
+            </div>
+
+            <div id="timer-setup" class="flex flex-col items-center gap-6 w-full">
+                <div class="flex flex-wrap justify-center gap-3">
+                    <button onclick="setTimerPreset(3); triggerCuteFlash(this)" class="bg-white/10 hover:bg-white/20 border border-white/20 rounded-full px-4 py-2 text-sm transition relative">3分</button>
+                    <button onclick="setTimerPreset(5); triggerCuteFlash(this)" class="bg-white/10 hover:bg-white/20 border border-white/20 rounded-full px-4 py-2 text-sm transition relative">5分</button>
+                    <button onclick="setTimerPreset(25); triggerCuteFlash(this)" class="bg-white/10 hover:bg-white/20 border border-white/20 rounded-full px-4 py-2 text-sm transition relative">25分</button>
+                    <button onclick="setTimerPreset(60); triggerCuteFlash(this)" class="bg-white/10 hover:bg-white/20 border border-white/20 rounded-full px-4 py-2 text-sm transition relative">60分</button>
+                </div>
+
+                <!-- 自定義計時區塊 -->
+                <div class="w-full flex flex-col items-center bg-white/5 p-4 rounded-2xl border border-white/10">
+                    <div class="flex items-center gap-2 text-white/70 text-sm mb-3 font-bold tracking-wider">
+                        <i class="fa-solid fa-sliders"></i> 自定義計時
+                    </div>
+                    <div class="flex items-center justify-center gap-4 text-4xl font-mono">
+                        <div class="flex flex-col items-center">
+                            <input type="number" id="input-h" min="0" max="99" value="00" onchange="formatInput(this)" class="w-20 bg-black/40 text-center rounded-xl outline-none text-white focus:ring-2 focus:ring-blue-400 py-2 border border-white/10">
+                            <span class="text-sm text-white/50 mt-2 font-sans">時</span>
+                        </div>
+                        <span class="text-white/50 pb-6">:</span>
+                        <div class="flex flex-col items-center">
+                            <input type="number" id="input-m" min="0" max="59" value="05" onchange="formatInput(this)" class="w-20 bg-black/40 text-center rounded-xl outline-none text-white focus:ring-2 focus:ring-blue-400 py-2 border border-white/10">
+                            <span class="text-sm text-white/50 mt-2 font-sans">分</span>
+                        </div>
+                        <span class="text-white/50 pb-6">:</span>
+                        <div class="flex flex-col items-center">
+                            <input type="number" id="input-s" min="0" max="59" value="00" onchange="formatInput(this)" class="w-20 bg-black/40 text-center rounded-xl outline-none text-white focus:ring-2 focus:ring-blue-400 py-2 border border-white/10">
+                            <span class="text-sm text-white/50 mt-2 font-sans">秒</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="timer-display-container" class="hidden flex-col items-center w-full py-4">
+                <div id="timer-display" class="text-[12vw] md:text-[6rem] leading-none timer-text tracking-wider drop-shadow-[0_10px_20px_rgba(0,0,0,0.8)]">00:00:00</div>
+            </div>
+
+            <div class="flex gap-4 mt-2 w-full justify-center">
+                <button id="btn-timer-reset" onclick="resetTimer(); triggerCuteFlash(this)" class="hidden w-1/3 bg-gray-500/50 hover:bg-gray-500/70 text-white font-bold py-3 rounded-lg shadow-lg transition transform hover:scale-[1.02] active:scale-[0.98] relative">
+                    <i class="fa-solid fa-rotate-left mr-2"></i>重置
+                </button>
+                <button id="btn-timer-toggle" onclick="toggleTimer(); triggerCuteFlash(this)" class="w-2/3 max-w-[200px] bg-gradient-to-r from-sky-300 to-cyan-400 hover:from-sky-400 hover:to-cyan-500 text-white font-bold py-3 rounded-lg shadow-lg transition transform hover:scale-[1.02] active:scale-[0.98] relative">
+                    <i class="fa-solid fa-play mr-2"></i>開始
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <button onclick="switchView('timer')" id="btn-open-timer" class="fixed top-6 right-6 z-50 glass-panel p-3 rounded-full hover:bg-white/30 transition-all flex items-center justify-center w-14 h-14 group shadow-[0_0_20px_rgba(72,219,251,0.3)]">
+        <i class="fa-solid fa-stopwatch text-2xl text-blue-300 group-hover:text-white transition"></i>
+    </button>
+
+    <div id="toast-container"></div>
+    <div id="particle-container" class="fixed inset-0 pointer-events-none z-40 overflow-hidden"></div>
+
+
+    <script>
+        function updateClock() {
+            const now = new Date();
+            const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+            const dateString = `${now.getFullYear()}年${String(now.getMonth() + 1).padStart(2, '0')}月${String(now.getDate()).padStart(2, '0')}日 ${days[now.getDay()]}`;
+            document.getElementById('current-date').innerText = dateString;
+
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            
+            document.getElementById('current-time').innerText = `${hours}:${minutes}`;
+            document.getElementById('current-seconds').innerText = seconds;
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        let synthsInitialized = false;
+        let barkSynth, meowSynth, popSynth;
+
+        async function initAudio() {
+            if (synthsInitialized) return;
+            await Tone.start();
+            
+            // 模擬狗叫聲：使用短促有厚度的 MembraneSynth，加強爆發力與低音，長度精準設定為 1 秒
+            barkSynth = new Tone.MembraneSynth({
+                pitchDecay: 0.05,
+                octaves: 4,
+                oscillator: { type: "square" },
+                envelope: { attack: 0.01, decay: 0.2, sustain: 0.1, release: 0.8 }
+            }).toDestination();
+            barkSynth.volume.value = -2;
+
+            // 模擬貓叫聲：使用平滑三角波搭配後續的滑音效果，長度設定為 1 秒
+            meowSynth = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.1, decay: 0.2, sustain: 0.8, release: 0.8 } 
+            }).toDestination();
+            meowSynth.volume.value = -2;
+
+            // UI 互動音效
+            popSynth = new Tone.Synth({
+                oscillator: { type: 'sine' },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.5 }
+            }).toDestination();
+            popSynth.volume.value = -10;
+
+            synthsInitialized = true;
+        }
+        document.body.addEventListener('click', initAudio, { once: true });
+
+
+        let scene3D, camera, renderer, raycaster, mouse;
+        let corgiGroup, catGroup, corgiHead, catHead, corgiTail, catTail;
+        let corgiEyes = [], catEyes = [];
+        let happyTime = { corgi: 0, cat: 0 };
+        
+        let isJumping = { corgi: false, cat: false };
+        let jumpTime = { corgi: 0, cat: 0 };
+        let mouse3DTarget = new THREE.Vector3(0, 1.5, 5);
+        const clock3D = new THREE.Clock();
+        const active3DItems = []; 
+        
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            
+            scene3D = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+            camera.position.set(0, 2, 12);
+            
+            renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+            
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+            scene3D.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffebc8, 1.2);
+            dirLight.position.set(5, 10, 8);
+            dirLight.castShadow = true;
+            scene3D.add(dirLight);
+
+            const fillLight = new THREE.DirectionalLight(0xaad8ff, 0.5);
+            fillLight.position.set(-5, 3, -5);
+            scene3D.add(fillLight);
+            
+            createCorgi();
+            createCat();
+            
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+            
+            container.addEventListener('mousemove', onMouseMove3D);
+            container.addEventListener('click', onClick3D);
+            window.addEventListener('resize', onWindowResize3D);
+            
+            animate3D();
+        }
+
+        function createEarTexture(baseColor, innerColor) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.fillStyle = innerColor;
+            ctx.beginPath();
+            ctx.moveTo(256, 120); 
+            ctx.bezierCurveTo(320, 250, 360, 400, 360, 512); 
+            ctx.lineTo(152, 512); 
+            ctx.bezierCurveTo(152, 400, 192, 250, 256, 120); 
+            ctx.fill();
+            
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.offset.x = 0.5;
+            return tex;
+        }
+
+        function createCorgi() {
+            corgiGroup = new THREE.Group();
+            
+            const matOrange = new THREE.MeshStandardMaterial({ color: 0xD28D4D, roughness: 1.0 });
+            const matWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0 });
+            const matBlack = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
+            
+            const bodyGeo = new THREE.SphereGeometry(1.2, 32, 32);
+            const body = new THREE.Mesh(bodyGeo, matOrange);
+            body.scale.set(0.75, 0.7, 1.2);
+            body.position.y = 0.8;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            
+            const bellyGeo = new THREE.SphereGeometry(1.1, 32, 32);
+            const belly = new THREE.Mesh(bellyGeo, matWhite);
+            belly.scale.set(0.78, 0.4, 1.25);
+            belly.position.y = 0.5;
+            
+            corgiHead = new THREE.Group();
+            corgiHead.position.set(0, 1.5, 1.1);
+            
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#D28D4D';
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(128, 0); 
+            ctx.bezierCurveTo(158, 120, 178, 250, 178, 400); 
+            ctx.lineTo(78, 400); 
+            ctx.bezierCurveTo(78, 250, 98, 120, 128, 0); 
+            ctx.fill();
+            
+            const headTex = new THREE.CanvasTexture(canvas);
+            const matHeadTex = new THREE.MeshStandardMaterial({ map: headTex, roughness: 1.0 });
+
+            const headGeo = new THREE.SphereGeometry(0.9, 32, 32);
+            const head = new THREE.Mesh(headGeo, matHeadTex);
+            head.scale.set(1.05, 0.95, 1.0);
+            head.castShadow = true;
+            
+            const snoutGeo = new THREE.SphereGeometry(0.45, 32, 32);
+            const snout = new THREE.Mesh(snoutGeo, matWhite);
+            snout.scale.set(1.1, 0.8, 1.2);
+            snout.position.set(0, -0.2, 0.65);
+            
+            const noseGeo = new THREE.SphereGeometry(0.12, 16, 16);
+            const nose = new THREE.Mesh(noseGeo, matBlack);
+            nose.scale.set(1.2, 0.8, 0.6);
+            nose.position.set(0, 0.1, 0.42);
+            snout.add(nose);
+
+            const eyeGeo = new THREE.SphereGeometry(0.1, 16, 16);
+            const eyeL = new THREE.Mesh(eyeGeo, matBlack);
+            eyeL.position.set(0.25, 0.15, 0.85);
+            const eyeR = new THREE.Mesh(eyeGeo, matBlack);
+            eyeR.position.set(-0.25, 0.15, 0.85);
+            corgiEyes = [eyeL, eyeR];
+            
+            const corgiEarTex = createEarTexture('#D28D4D', '#F472B6');
+            const matCorgiEar = new THREE.MeshStandardMaterial({ map: corgiEarTex, roughness: 1.0 });
+
+            const earGeo = new THREE.ConeGeometry(0.55, 1.4, 32);
+            const earL = new THREE.Mesh(earGeo, matCorgiEar);
+            earL.position.set(0.6, 0.95, -0.2); 
+            earL.rotation.z = -0.25;
+            earL.rotation.x = -0.1;
+            
+            const earR = new THREE.Mesh(earGeo, matCorgiEar);
+            earR.position.set(-0.6, 0.95, -0.2);
+            earR.rotation.z = 0.25;
+            earR.rotation.x = -0.1;
+            
+            corgiTail = new THREE.Group();
+            corgiTail.position.set(0, 0.6, -1.2); 
+            
+            const tailCanvas = document.createElement('canvas');
+            tailCanvas.width = 256; tailCanvas.height = 256;
+            const tailCtx = tailCanvas.getContext('2d');
+            tailCtx.fillStyle = '#ffffff';
+            tailCtx.fillRect(0, 0, 256, 256);
+            tailCtx.fillStyle = '#D28D4D';
+            tailCtx.beginPath();
+            tailCtx.moveTo(0, 0);
+            tailCtx.lineTo(256, 0);
+            tailCtx.lineTo(256, 170); 
+            tailCtx.quadraticCurveTo(128, 140, 0, 170); 
+            tailCtx.fill();
+            
+            const tailTex = new THREE.CanvasTexture(tailCanvas);
+            const matTail = new THREE.MeshStandardMaterial({ map: tailTex, roughness: 1.0 });
+            
+            const tailGeo = new THREE.SphereGeometry(0.3, 32, 32);
+            const tailMesh = new THREE.Mesh(tailGeo, matTail);
+            tailMesh.scale.set(1, 3.8, 1);
+            tailMesh.rotation.x = Math.PI / 2;
+            tailMesh.position.set(0, 0, -1.1); 
+            
+            corgiTail.add(tailMesh);
+            corgiTail.rotation.x = Math.PI / 4;
+            body.add(corgiTail);
+
+            corgiHead.add(head, snout, earL, earR, eyeL, eyeR);
+            corgiGroup.add(body, belly, corgiHead);
+            
+            corgiGroup.position.set(-4, -1.8, 0); 
+            corgiGroup.rotation.y = Math.PI / 8;  
+            scene3D.add(corgiGroup);
+        }
+
+        function createCat() {
+            catGroup = new THREE.Group();
+            const matBaseWhite = new THREE.MeshStandardMaterial({ color: 0xF5F7FA, roughness: 1.0 }); 
+            const matPureWhite = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.9 });
+            const matBlue = new THREE.MeshStandardMaterial({ color: 0x1E90FF, roughness: 0.2, metalness: 0.1 }); 
+            const matPink = new THREE.MeshStandardMaterial({ color: 0xF472B6, roughness: 0.7 });
+            
+            const body = new THREE.Mesh(new THREE.SphereGeometry(1.4, 32, 32), matBaseWhite);
+            body.position.set(0, 1.0, 0); body.scale.set(0.9, 0.95, 1.3);
+            body.castShadow = true; body.receiveShadow = true;
+            
+            catTail = new THREE.Group();
+            catTail.position.set(0, 0.5, -1.2); 
+            const catTailMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 32, 32), matBaseWhite);
+            catTailMesh.scale.set(1, 1, 4.5); 
+            catTailMesh.position.set(0, 0.5, -1.0);
+            catTailMesh.rotation.x = Math.PI / 4;
+            catTail.add(catTailMesh);
+            body.add(catTail); 
+            
+            catHead = new THREE.Group();
+            catHead.position.set(0, 1.8, 1.1);
+            
+            const head = new THREE.Mesh(new THREE.SphereGeometry(1.0, 32, 32), matBaseWhite);
+            head.scale.set(1.1, 0.95, 1.0); head.castShadow = true;
+            
+            const matCatEar = new THREE.MeshStandardMaterial({ map: createEarTexture('#8a97a8', '#F472B6'), roughness: 0.9 });
+            const earL = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.85, 32), matCatEar);
+            earL.position.set(0.5, 0.85, -0.1); earL.rotation.z = -0.15; earL.rotation.x = -0.05;
+            const earR = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.85, 32), matCatEar);
+            earR.position.set(-0.5, 0.85, -0.1); earR.rotation.z = 0.15; earR.rotation.x = -0.05;
+            
+            const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32), matPureWhite);
+            muzzle.position.set(0, -0.15, 0.95); muzzle.scale.set(1.4, 0.9, 0.4); 
+
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 32, 32), matBlue);
+            eyeL.scale.set(1.0, 1.0, 0.05); eyeL.position.set(0.3, 0.15, 0.95); eyeL.rotation.y = Math.PI / 12;
+            const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.18, 32, 32), matBlue);
+            eyeR.scale.set(1.0, 1.0, 0.05); eyeR.position.set(-0.3, 0.15, 0.95); eyeR.rotation.y = -Math.PI / 12;
+            catEyes = [eyeL, eyeR];
+
+            const nose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 32, 32), matPink);
+            nose.scale.set(1.3, 0.8, 0.2); nose.position.set(0, -0.05, 1.12);
+            
+            catHead.add(head, earL, earR, muzzle, eyeL, eyeR, nose);
+            catGroup.add(body, catHead);
+            catGroup.position.set(4, -1.8, 0); catGroup.rotation.y = -Math.PI / 8; 
+            scene3D.add(catGroup);
+        }
+
+        function onMouseMove3D(e) {
+            const container = document.getElementById('canvas-container');
+            const rect = container.getBoundingClientRect();
+            mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            mouse3DTarget.x = mouse.x * 12;
+            mouse3DTarget.y = mouse.y * 8 + 2;
+            mouse3DTarget.z = 6;
+        }
+        
+        function onClick3D(e) {
+            if(!document.getElementById('view-home').classList.contains('active-view')) return;
+            raycaster.setFromCamera(mouse, camera);
+            if (raycaster.intersectObject(corgiGroup, true).length > 0) interactWithPet('corgi');
+            else if (raycaster.intersectObject(catGroup, true).length > 0) interactWithPet('cat');
+        }
+        
+        function onWindowResize3D() {
+            const container = document.getElementById('canvas-container');
+            if(!container) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function create3DDiamond() {
+            const geo = new THREE.OctahedronGeometry(0.2, 0);
+            const colors = [0x00FFFF, 0xFF1493, 0xFFFF00, 0x00FF00, 0xFF00FF]; 
+            const mat = new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random()*colors.length)], roughness: 0.1, metalness: 0.8 });
+            return new THREE.Mesh(geo, mat);
+        }
+
+        function create3DFlower() {
+            const group = new THREE.Group();
+            const centerColors = [0xFFD700, 0xFFA500, 0xFF4500]; 
+            const cMat = new THREE.MeshStandardMaterial({ color: centerColors[Math.floor(Math.random()*centerColors.length)], roughness: 0.4 });
+            const center = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 16), cMat);
+            group.add(center);
+            
+            const petalColors = [0xFF69B4, 0x00BFFF, 0x32CD32, 0xFF1493, 0x9370DB]; 
+            const pMat = new THREE.MeshStandardMaterial({ color: petalColors[Math.floor(Math.random()*petalColors.length)], roughness: 0.4 });
+            
+            for(let i=0; i<5; i++) {
+                const petal = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), pMat);
+                const angle = (i / 5) * Math.PI * 2;
+                petal.position.set(Math.cos(angle)*0.16, Math.sin(angle)*0.16, 0);
+                group.add(petal);
+            }
+            group.scale.set(0.7, 0.7, 0.7); 
+            return group;
+        }
+
+        function spawn3DFood() {
+            for(let i=0; i<20; i++) {
+                let mesh;
+                const rand = Math.random();
+                if (rand < 0.33) {
+                    const geo = new THREE.DodecahedronGeometry(0.15); 
+                    const colors = [0xFF8C00, 0xFF6347, 0xCD5C5C]; 
+                    mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.9 }));
+                } else if (rand < 0.66) {
+                    mesh = create3DDiamond();
+                } else {
+                    mesh = create3DFlower();
+                }
+                
+                mesh.position.set((Math.random() - 0.5) * 10, 5 + Math.random() * 3, (Math.random() - 0.5) * 4);
+                mesh.castShadow = true;
+                scene3D.add(mesh);
+                active3DItems.push({
+                    mesh: mesh,
+                    velocity: new THREE.Vector3((Math.random()-0.5)*0.08, -0.05, (Math.random()-0.5)*0.08),
+                    rotSpeed: new THREE.Vector3(Math.random()*0.2, Math.random()*0.2, Math.random()*0.2),
+                    life: 200 + Math.random() * 100 
+                });
+            }
+        }
+
+        function spawn3DBall() {
+            const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 32, 32), new THREE.MeshStandardMaterial({ color: 0xadff2f, roughness: 0.3 }));
+            mesh.position.set(0, -2, 8);
+            mesh.castShadow = true;
+            scene3D.add(mesh);
+            active3DItems.push({
+                mesh: mesh,
+                velocity: new THREE.Vector3((Math.random()-0.5)*0.15, 0.45, -0.3), 
+                rotSpeed: new THREE.Vector3(0.1, 0.05, 0),
+                life: 250 
+            });
+        }
+
+        function animate3D() {
+            requestAnimationFrame(animate3D);
+            const time = clock3D.getElapsedTime();
+            const breatheScale = 1 + Math.sin(time * 2.5) * 0.015;
+            
+            let actualLookTarget = new THREE.Vector3().copy(mouse3DTarget);
+            let seeingInterestingThing = false;
+            if (active3DItems.length > 0) {
+                actualLookTarget.copy(active3DItems[0].mesh.position);
+                seeingInterestingThing = true;
+            }
+            
+            if (corgiGroup) {
+                corgiGroup.scale.set(1, breatheScale, 1);
+                const targetPosLocal = corgiGroup.worldToLocal(new THREE.Vector3().copy(actualLookTarget));
+                const reverseTarget = new THREE.Vector3().copy(corgiHead.position).multiplyScalar(2).sub(targetPosLocal);
+                corgiHead.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(corgiHead.position, reverseTarget, new THREE.Vector3(0,1,0))), 0.1); 
+                
+                if (happyTime.corgi > 0) {
+                    happyTime.corgi -= 1;
+                    corgiEyes.forEach(eye => eye.scale.set(1.5, 0.2, 1));
+                } else {
+                    corgiEyes.forEach(eye => eye.scale.set(1, 1, 1));
+                }
+
+                if (isJumping.corgi) {
+                    jumpTime.corgi += 0.05;
+                    corgiGroup.position.y = -1.8 + Math.sin(jumpTime.corgi * Math.PI) * 1.8;
+                    if (jumpTime.corgi >= 1) { isJumping.corgi = false; corgiGroup.position.y = -1.8; }
+                } else {
+                    corgiGroup.position.y = -1.8 + Math.sin(time * 2.5) * 0.05; 
+                    if (seeingInterestingThing && Math.random() < 0.03) {
+                        isJumping.corgi = true;
+                        jumpTime.corgi = 0;
+                    }
+                }
+                
+                const corgiWagSpeed = (happyTime.corgi > 0 || seeingInterestingThing) ? 25 : 3;
+                const corgiWagAmp = (happyTime.corgi > 0 || seeingInterestingThing) ? 0.4 : 0.05;
+                if (corgiTail) corgiTail.rotation.y = Math.sin(time * corgiWagSpeed) * corgiWagAmp;
+            }
+            
+            if (catGroup) {
+                catGroup.scale.set(1, breatheScale, 1);
+                const targetPosLocal = catGroup.worldToLocal(new THREE.Vector3().copy(actualLookTarget));
+                const reverseTarget = new THREE.Vector3().copy(catHead.position).multiplyScalar(2).sub(targetPosLocal);
+                catHead.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(catHead.position, reverseTarget, new THREE.Vector3(0,1,0))), 0.06); 
+                
+                if (happyTime.cat > 0) {
+                    happyTime.cat -= 1;
+                    catEyes.forEach(eye => eye.scale.set(1.2, 0.1, 0.05));
+                } else {
+                    catEyes.forEach(eye => eye.scale.set(1.0, 1.0, 0.05));
+                }
+
+                if (isJumping.cat) {
+                    jumpTime.cat += 0.05; 
+                    catGroup.position.y = -1.8 + Math.sin(jumpTime.cat * Math.PI) * 1.5;
+                    if (jumpTime.cat >= 1) { isJumping.cat = false; catGroup.position.y = -1.8; }
+                } else {
+                    catGroup.position.y = -1.8 + Math.sin(time * 2.5 - 1) * 0.05; 
+                    if (seeingInterestingThing && Math.random() < 0.02) {
+                        isJumping.cat = true;
+                        jumpTime.cat = 0;
+                    }
+                }
+
+                const catWagSpeed = (happyTime.cat > 0 || seeingInterestingThing) ? 15 : 2;
+                const catWagAmp = (happyTime.cat > 0 || seeingInterestingThing) ? 0.6 : 0.15;
+                if (catTail) catTail.rotation.y = Math.sin(time * catWagSpeed) * catWagAmp;
+            }
+            
+            for (let i = active3DItems.length - 1; i >= 0; i--) {
+                let item = active3DItems[i];
+                item.mesh.position.add(item.velocity);
+                item.velocity.y -= 0.012; 
+                
+                if (item.mesh.position.y < -1.7) {
+                    item.mesh.position.y = -1.7;
+                    item.velocity.y *= -0.6; item.velocity.x *= 0.8; item.velocity.z *= 0.8;
+                }
+                item.mesh.rotation.x += item.rotSpeed.x; item.mesh.rotation.y += item.rotSpeed.y; item.mesh.rotation.z += item.rotSpeed.z;
+                
+                item.life -= 1;
+                if(item.life < 30) item.mesh.scale.multiplyScalar(0.9);
+                if (item.life <= 0) {
+                    scene3D.remove(item.mesh);
+                    item.mesh.traverse(function(child) {
+                        if (child.isMesh) {
+                            if (child.geometry) child.geometry.dispose();
+                            if (child.material) {
+                                if (Array.isArray(child.material)) {
+                                    child.material.forEach(m => m.dispose());
+                                } else {
+                                    child.material.dispose();
+                                }
+                            }
+                        }
+                    });
+                    active3DItems.splice(i, 1);
+                }
+            }
+            renderer.render(scene3D, camera);
+        }
+
+        function createAmbientBubbles() {
+            const container = document.getElementById('bg-container');
+            for(let i = 0; i < 50; i++) {
+                const bubble = document.createElement('div');
+                bubble.className = 'ambient-bubble';
+                const size = Math.random() * 80 + 20;
+                bubble.style.width = `${size}px`;
+                bubble.style.height = `${size}px`;
+                bubble.style.left = `${Math.random() * 100}vw`;
+                
+                const duration = Math.random() * 10 + 8;
+                bubble.style.animationDuration = `${duration}s`;
+                bubble.style.animationDelay = `-${Math.random() * 25}s`;
+                
+                container.appendChild(bubble);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            init3D();
+            createAmbientBubbles();
+        });
+
+        const particleContainer = document.getElementById('particle-container');
+
+        function createBurstParticle(x, y) {
+            const emojis = ['✨', '💖', '🥰', '🎉', '🌟', '💕'];
+            const el = document.createElement('div');
+            el.innerHTML = emojis[Math.floor(Math.random() * emojis.length)];
+            el.className = 'burst-particle';
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            
+            const tx = (Math.random() - 0.5) * 300; 
+            const ty = (Math.random() - 1) * 200 - 50;
+            el.style.setProperty('--tx', `${tx}px`);
+            el.style.setProperty('--ty', `${ty}px`);
+            
+            particleContainer.appendChild(el);
+            setTimeout(() => { el.remove(); }, 1200);
+        }
+
+        function interactWithPet(petType) {
+            if (synthsInitialized) {
+                const now = Tone.now();
+                if (petType === 'corgi') {
+                    barkSynth.triggerAttackRelease("C2", "1s", now);
+                } else {
+                    meowSynth.triggerAttackRelease("E5", "1s", now);
+                    meowSynth.frequency.rampTo("C4", 1.0, now + 0.1); 
+                }
+            }
+
+            isJumping[petType] = true;
+            jumpTime[petType] = 0;
+            happyTime[petType] = 120; 
+
+            const rect = document.getElementById('canvas-container').getBoundingClientRect();
+            const x = petType === 'corgi' ? rect.left + rect.width * 0.25 : rect.left + rect.width * 0.75;
+            const y = rect.top + rect.height * 0.6;
+
+            for(let i=0; i<15; i++) {
+                setTimeout(() => createBurstParticle(x, y), Math.random() * 200);
+            }
+        }
+
+        function triggerAction(action) {
+            if(synthsInitialized) popSynth.triggerAttackRelease("C5", "16n");
+
+            if (action === 'pet') {
+                interactWithPet('corgi');
+                setTimeout(() => interactWithPet('cat'), 300);
+            } else if (action === 'feed') {
+                happyTime['corgi'] = 180;
+                happyTime['cat'] = 180;
+                spawn3DFood(); 
+                isJumping['corgi'] = true; jumpTime['corgi'] = 0;
+                setTimeout(() => { isJumping['cat'] = true; jumpTime['cat'] = 0; }, 150);
+            } else if (action === 'fetch') {
+                happyTime['corgi'] = 180;
+                happyTime['cat'] = 180;
+                spawn3DBall(); 
+                isJumping['corgi'] = true; jumpTime['corgi'] = 0;
+                setTimeout(() => { isJumping['cat'] = true; jumpTime['cat'] = 0; }, 250);
+                if(synthsInitialized) setTimeout(() => barkSynth.triggerAttackRelease("C2", "8n"), 500); 
+            }
+        }
+
+        function switchView(viewName) {
+            if(synthsInitialized) popSynth.triggerAttackRelease("G4", "16n");
+            const home = document.getElementById('view-home');
+            const timer = document.getElementById('view-timer');
+            const btnOpen = document.getElementById('btn-open-timer');
+
+            if (viewName === 'timer') {
+                home.classList.remove('active-view'); home.classList.add('hidden-view');
+                timer.classList.remove('hidden-view'); timer.classList.add('active-view');
+                btnOpen.style.display = 'none';
+            } else {
+                timer.classList.remove('active-view'); timer.classList.add('hidden-view');
+                home.classList.remove('hidden-view'); home.classList.add('active-view');
+                btnOpen.style.display = 'flex';
+            }
+        }
+
+        function showToast(msg) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast'; toast.innerText = msg;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        // --- 可愛的彩色柔和閃光特效 ---
+        function triggerCuteFlash(element) {
+            if (!element) return;
+            const flash = document.createElement('div');
+            // 改為 absolute inset-0，讓特效完美貼合按鈕大小並隨之移動
+            flash.className = 'cute-flash-overlay absolute inset-0';
+            
+            // 自動讀取目標按鈕的圓角設定
+            flash.style.borderRadius = window.getComputedStyle(element).borderRadius || '0.5rem';
+            element.appendChild(flash);
+            
+            // 動畫結束後移除元素
+            setTimeout(() => { if (flash.parentNode) flash.remove(); }, 600);
+        }
+
+        // --- 沙漏動畫特效邏輯 ---
+        let hourglassInterval = null;
+
+        function spawnHourglassParticle() {
+            const container = document.getElementById('hourglass-container');
+            if(!container) return;
+            
+            const emojis = ['💎', '🌸', '🌺', '✨', '💫'];
+            const el = document.createElement('div');
+            el.innerHTML = emojis[Math.floor(Math.random() * emojis.length)];
+            
+            // 隨機大小與位置
+            const sizeBase = Math.random() > 0.5 ? 'text-3xl' : 'text-4xl';
+            el.className = `absolute ${sizeBase} drop-shadow-lg opacity-80`;
+            el.style.left = `${Math.random() * 90 + 5}%`; // 分布在 5% ~ 95% 寬度間
+            el.style.top = `-50px`;
+            
+            // 隨機掉落時間 (4~8秒)
+            const duration = 4 + Math.random() * 4; 
+            el.style.animation = `hourglassFall ${duration}s linear forwards`;
+            
+            container.appendChild(el);
+            
+            // 動畫結束後移除元素以釋放記憶體
+            setTimeout(() => { if (el.parentNode) el.remove(); }, duration * 1000 + 100);
+        }
+
+        function startHourglassEffect() {
+            if (hourglassInterval) clearInterval(hourglassInterval);
+            spawnHourglassParticle(); // 先噴發一顆
+            hourglassInterval = setInterval(spawnHourglassParticle, 400); // 每 0.4 秒產生一顆
+        }
+
+        function stopHourglassEffect() {
+            if (hourglassInterval) {
+                clearInterval(hourglassInterval);
+                hourglassInterval = null;
+            }
+        }
+
+        function clearHourglassEffect() {
+            stopHourglassEffect();
+            const container = document.getElementById('hourglass-container');
+            if (container) container.innerHTML = '';
+        }
+
+
+        // --- 計時器邏輯 ---
+        let countdownInterval = null;
+        let totalSeconds = 0;
+        let isCounting = false;
+        
+        function formatInput(el) {
+            let val = parseInt(el.value);
+            if (isNaN(val) || val < 0) val = 0;
+            if (val > 99) val = 99;
+            el.value = String(val).padStart(2, '0');
+        }
+
+        function setTimerPreset(minutes) {
+            document.getElementById('input-h').value = "00";
+            document.getElementById('input-m').value = String(minutes).padStart(2, '0');
+            document.getElementById('input-s').value = "00";
+            if(synthsInitialized) popSynth.triggerAttackRelease("E5", "16n");
+        }
+
+        function toggleTimer() {
+            if(synthsInitialized) popSynth.triggerAttackRelease("C5", "16n");
+            if (isCounting) pauseTimer();
+            else startTimer();
+            
+            // 將閃光特效統一在此觸發，確保按鈕變化後能確實顯示
+            triggerCuteFlash(document.getElementById('btn-timer-toggle'));
+        }
+
+        function startTimer() {
+            if (totalSeconds <= 0) {
+                const h = parseInt(document.getElementById('input-h').value) || 0;
+                const m = parseInt(document.getElementById('input-m').value) || 0;
+                const s = parseInt(document.getElementById('input-s').value) || 0;
+                totalSeconds = h * 3600 + m * 60 + s;
+            }
+            if (totalSeconds <= 0) { showToast("請先設定倒數時間"); return; }
+
+            isCounting = true;
+            updateTimerDisplayUI();
+            
+            // 啟動沙漏特效
+            startHourglassEffect();
+            
+            document.getElementById('timer-setup').classList.add('hidden');
+            document.getElementById('timer-display-container').classList.remove('hidden');
+            document.getElementById('timer-display-container').classList.add('flex');
+            document.getElementById('btn-timer-reset').classList.remove('hidden');
+            document.getElementById('btn-timer-reset').classList.add('block');
+            
+            document.getElementById('btn-timer-toggle').innerHTML = '<i class="fa-solid fa-pause mr-2"></i>暫停';
+            document.getElementById('btn-timer-toggle').className = "w-2/3 max-w-[200px] bg-gradient-to-r from-yellow-400 to-orange-500 hover:from-yellow-500 hover:to-orange-600 text-white font-bold py-3 rounded-lg shadow-lg transition transform hover:scale-[1.02] active:scale-[0.98] relative";
+
+            countdownInterval = setInterval(() => {
+                totalSeconds--;
+                updateTimerDisplayUI();
+                if (totalSeconds <= 0) timerComplete();
+            }, 1000);
+        }
+
+        function pauseTimer() {
+            isCounting = false; 
+            clearInterval(countdownInterval);
+            
+            // 暫停沙漏特效 (停止產生新的)
+            stopHourglassEffect();
+
+            document.getElementById('btn-timer-toggle').innerHTML = '<i class="fa-solid fa-play mr-2"></i>繼續';
+            document.getElementById('btn-timer-toggle').className = "w-2/3 max-w-[200px] bg-gradient-to-r from-sky-300 to-cyan-400 hover:from-sky-400 hover:to-cyan-500 text-white font-bold py-3 rounded-lg shadow-lg transition transform hover:scale-[1.02] active:scale-[0.98] relative";
+        }
+
+        function resetTimer() {
+            if(synthsInitialized) popSynth.triggerAttackRelease("A4", "16n");
+            isCounting = false; 
+            clearInterval(countdownInterval); 
+            totalSeconds = 0;
+            
+            // 停止並清空沙漏特效
+            clearHourglassEffect();
+            
+            document.getElementById('timer-setup').classList.remove('hidden');
+            document.getElementById('timer-display-container').classList.add('hidden');
+            document.getElementById('timer-display-container').classList.remove('flex');
+            document.getElementById('btn-timer-reset').classList.add('hidden');
+            document.getElementById('btn-timer-reset').classList.remove('block');
+            
+            document.getElementById('btn-timer-toggle').innerHTML = '<i class="fa-solid fa-play mr-2"></i>開始';
+            // 將重置後的「開始按鈕」顏色改為淺藍色漸層，並確保加上 relative 使特效正確顯示
+            document.getElementById('btn-timer-toggle').className = "w-2/3 max-w-[200px] bg-gradient-to-r from-sky-300 to-cyan-400 hover:from-sky-400 hover:to-cyan-500 text-white font-bold py-3 rounded-lg shadow-lg transition transform hover:scale-[1.02] active:scale-[0.98] relative";
+        }
+
+        function updateTimerDisplayUI() {
+            const h = Math.floor(totalSeconds / 3600);
+            const m = Math.floor((totalSeconds % 3600) / 60);
+            const s = totalSeconds % 60;
+            let displayStr = "";
+            if (h > 0) displayStr += `${String(h).padStart(2, '0')}:`;
+            displayStr += `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            document.getElementById('timer-display').innerText = displayStr;
+        }
+
+        function timerComplete() {
+            resetTimer(); // 這裡已經包含了 clearHourglassEffect()
+            showToast("時間到囉！辛苦了！");
+            
+            if(synthsInitialized) {
+                const now = Tone.now();
+                popSynth.triggerAttackRelease("C5", "8n", now);
+                popSynth.triggerAttackRelease("E5", "8n", now + 0.2);
+                popSynth.triggerAttackRelease("G5", "4n", now + 0.4);
+                popSynth.triggerAttackRelease("C6", "1n", now + 0.6);
+            }
+            
+            interactWithPet('corgi');
+            setTimeout(() => interactWithPet('cat'), 300);
+            
+            setTimeout(() => {
+                if(document.getElementById('view-timer').classList.contains('active-view')) switchView('home');
+            }, 1000);
+        }
+    </script>
+</body>
+</html>

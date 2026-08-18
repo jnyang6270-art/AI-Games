@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D 貓狗大作戰</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Tone.js for synthesized sounds -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Three.js for 3D rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        display: ['"Arial Rounded MT Bold"', 'Impact', 'sans-serif']
+                    },
+                    colors: {
+                        glass: {
+                            100: 'rgba(255, 255, 255, 0.1)',
+                            200: 'rgba(255, 255, 255, 0.2)',
+                            300: 'rgba(255, 255, 255, 0.4)',
+                        }
+                    },
+                    animation: {
+                        'bounce-slow': 'bounce 3s infinite',
+                        'pulse-fast': 'pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #87CEEB; /* Sky blue background */
+            font-family: 'Inter', sans-serif;
+            touch-action: none; /* Prevent scroll on touch */
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        #game-container {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 1;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.25);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.2);
+            border-radius: 1rem;
+        }
+
+        .hp-bar-container {
+            width: 100%;
+            height: 24px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid white;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .hp-fill {
+            height: 100%;
+            transition: width 0.3s ease-out, background-color 0.3s;
+        }
+
+        /* Virtual Joystick / Buttons for mobile */
+        .control-btn {
+            background: rgba(255, 255, 255, 0.3);
+            backdrop-filter: blur(4px);
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        .control-btn:active {
+            transform: scale(0.9);
+            background: rgba(255, 255, 255, 0.5);
+        }
+        
+        .hit-flash {
+            animation: flashRed 0.3s ease-out;
+        }
+
+        @keyframes flashRed {
+            0% { filter: brightness(1) sepia(0) hue-rotate(0deg) saturate(1); }
+            50% { filter: brightness(0.8) sepia(1) hue-rotate(-50deg) saturate(5); }
+            100% { filter: brightness(1) sepia(0) hue-rotate(0deg) saturate(1); }
+        }
+
+        .title-text {
+            font-family: 'Arial Rounded MT Bold', Impact, sans-serif;
+            background: linear-gradient(to bottom, #ffffff, #feca57);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            filter: drop-shadow(0px 4px 6px rgba(0,0,0,0.4));
+        }
+    </style>
+</head>
+<body class="text-white relative">
+
+    <!-- 3D Canvas -->
+    <div id="game-container"></div>
+
+    <!-- HUD (Heads Up Display) -->
+    <div id="hud" class="absolute top-0 left-0 w-full p-4 flex justify-between items-start z-10 pointer-events-none hidden">
+        <!-- Player HP -->
+        <div class="flex flex-col w-1/3 max-w-[200px]">
+            <div class="flex items-center gap-2 mb-1">
+                <div id="hud-player-icon" class="w-8 h-8 rounded-full bg-orange-400 flex items-center justify-center border-2 border-white shadow-md">
+                    <i class="fa-solid fa-dog text-white text-sm"></i>
+                </div>
+                <span id="hud-player-name" class="font-bold text-lg drop-shadow-md">咕咕基 (你)</span>
+            </div>
+            <div class="hp-bar-container">
+                <div id="player-hp-bar" class="hp-fill bg-green-400" style="width: 100%;"></div>
+            </div>
+        </div>
+        
+        <div class="text-3xl font-display font-bold title-text drop-shadow-lg self-center">VS</div>
+
+        <!-- AI HP -->
+        <div class="flex flex-col w-1/3 max-w-[200px] items-end">
+            <div class="flex items-center gap-2 mb-1 flex-row-reverse">
+                <div id="hud-ai-icon" class="w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center border-2 border-white shadow-md">
+                    <i class="fa-solid fa-cat text-gray-700 text-sm"></i>
+                </div>
+                <span id="hud-ai-name" class="font-bold text-lg drop-shadow-md">喵喵貓 (電腦)</span>
+            </div>
+            <div class="hp-bar-container rotate-180">
+                <div id="ai-hp-bar" class="hp-fill bg-green-400" style="width: 100%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Controls -->
+    <div id="mobile-controls" class="absolute bottom-6 left-0 w-full px-6 flex justify-between items-end z-10 hidden">
+        <div class="flex flex-col gap-4">
+            <button id="btn-up" class="control-btn w-16 h-16 pointer-events-auto"><i class="fa-solid fa-arrow-up"></i></button>
+            <button id="btn-down" class="control-btn w-16 h-16 pointer-events-auto"><i class="fa-solid fa-arrow-down"></i></button>
+        </div>
+        <button id="btn-throw" class="control-btn w-20 h-20 bg-pink-400/40 border-pink-300 pointer-events-auto active:bg-pink-400/70">
+            <i class="fa-solid fa-bullseye"></i>
+        </button>
+    </div>
+
+    <!-- Start Menu -->
+    <div id="menu-overlay" class="absolute inset-0 bg-black/40 backdrop-blur-sm z-50 flex flex-col items-center justify-center transition-opacity duration-300">
+        <div class="glass-panel p-8 md:p-12 flex flex-col items-center max-w-md w-11/12 text-center shadow-[0_0_50px_rgba(255,255,255,0.3)]">
+            <h1 class="text-5xl md:text-6xl font-bold title-text mb-4">貓狗大作戰</h1>
+            <p class="text-lg text-white/90 mb-6 font-semibold">選擇你的角色</p>
+            
+            <div class="flex gap-4 mb-6 w-full justify-center">
+                <button onclick="startGame('corgi')" class="flex-1 py-4 rounded-xl font-bold text-lg bg-orange-400 hover:bg-orange-300 border-2 border-white shadow-lg transform transition hover:scale-105 active:scale-95 text-white">
+                    <i class="fa-solid fa-dog text-2xl block mb-2"></i>咕咕基
+                </button>
+                <button onclick="startGame('cat')" class="flex-1 py-4 rounded-xl font-bold text-lg bg-gray-200 hover:bg-white text-gray-800 border-2 border-white shadow-lg transform transition hover:scale-105 active:scale-95">
+                    <i class="fa-solid fa-cat text-2xl block mb-2"></i>喵喵貓
+                </button>
+            </div>
+
+            <div class="bg-black/20 rounded-xl p-4 w-full text-left text-sm text-white/80 space-y-2 border border-white/20">
+                <p><i class="fa-solid fa-keyboard w-6 text-center text-yellow-300"></i> <b>W / S</b> 或 <b>上下方向鍵</b>：移動</p>
+                <p><i class="fa-solid fa-hand-pointer w-6 text-center text-pink-300"></i> <b>空白鍵</b> 或 <b>點擊按鈕</b>：丟擲物品</p>
+                <p class="text-center mt-2 font-bold text-white">將對手體力歸零即可獲勝！</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="game-over-overlay" class="absolute inset-0 bg-black/70 backdrop-blur-md z-50 flex flex-col items-center justify-center hidden opacity-0 transition-opacity duration-500">
+        <div class="glass-panel p-10 flex flex-col items-center text-center max-w-sm w-11/12">
+            <h2 id="result-title" class="text-5xl font-bold title-text mb-2">YOU WIN!</h2>
+            <p id="result-desc" class="text-xl text-white/80 mb-8">咕咕基大獲全勝</p>
+            <button onclick="resetGameToMenu()" class="px-8 py-3 rounded-xl font-bold text-lg bg-white/20 hover:bg-white/30 border border-white/50 transition transform hover:scale-105 active:scale-95">
+                返回主選單
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Audio System ---
+        let audioInitialized = false;
+        let sfx = {};
+
+        async function initAudio() {
+            if (audioInitialized) return;
+            await Tone.start();
+            
+            // Player Throw (Bark/Woof)
+            sfx.throwPlayer = new Tone.MembraneSynth({
+                pitchDecay: 0.02,
+                octaves: 3,
+                oscillator: { type: "square" },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0.0, release: 0.1 }
+            }).toDestination();
+            sfx.throwPlayer.volume.value = -8;
+
+            // AI Throw (Meow-ish swipe)
+            sfx.throwAI = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.05, decay: 0.1, sustain: 0, release: 0.1 } 
+            }).toDestination();
+            sfx.throwAI.volume.value = -8;
+
+            // Hit sound
+            sfx.hit = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "sawtooth" },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+            }).toDestination();
+            sfx.hit.volume.value = -12;
+
+            // Game Over sound
+            sfx.gameOver = new Tone.Synth({
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.1, decay: 0.5, sustain: 0.5, release: 1 }
+            }).toDestination();
+            sfx.gameOver.volume.value = -5;
+
+            // 動物受擊音效 (Dog Bark & Cat Meow)
+            sfx.bark = new Tone.MembraneSynth({
+                pitchDecay: 0.05,
+                octaves: 4,
+                oscillator: { type: "square" },
+                envelope: { attack: 0.01, decay: 0.2, sustain: 0.1, release: 0.8 }
+            }).toDestination();
+            sfx.bark.volume.value = -4;
+
+            sfx.meow = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.1, decay: 0.2, sustain: 0.8, release: 0.8 } 
+            }).toDestination();
+            sfx.meow.volume.value = -4;
+
+            // UI Click
+            sfx.click = new Tone.Synth({
+                oscillator: { type: 'sine' },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+            }).toDestination();
+            sfx.click.volume.value = -10;
+
+            audioInitialized = true;
+        }
+
+        function playSound(name) {
+            if (!audioInitialized) return;
+            const now = Tone.now();
+            switch(name) {
+                case 'throwPlayer': sfx.throwPlayer.triggerAttackRelease("C3", "16n", now); break;
+                case 'throwAI': 
+                    sfx.throwAI.triggerAttackRelease("E5", "16n", now);
+                    sfx.throwAI.frequency.rampTo("C4", 0.1, now); 
+                    break;
+                case 'hit': sfx.hit.triggerAttackRelease(["C3", "D#3"], "16n", now); break;
+                case 'bark': 
+                    sfx.bark.triggerAttackRelease("C2", "8n", now); 
+                    break;
+                case 'meow': 
+                    sfx.meow.triggerAttackRelease("E5", "8n", now);
+                    sfx.meow.frequency.rampTo("C4", 0.4, now + 0.1); 
+                    break;
+                case 'win': 
+                    sfx.gameOver.triggerAttackRelease("C5", "8n", now);
+                    sfx.gameOver.triggerAttackRelease("E5", "8n", now + 0.2);
+                    sfx.gameOver.triggerAttackRelease("G5", "4n", now + 0.4);
+                    sfx.gameOver.triggerAttackRelease("C6", "1n", now + 0.6);
+                    break;
+                case 'lose':
+                    sfx.gameOver.triggerAttackRelease("G4", "4n", now);
+                    sfx.gameOver.triggerAttackRelease("Eb4", "4n", now + 0.3);
+                    sfx.gameOver.triggerAttackRelease("C4", "1n", now + 0.6);
+                    break;
+                case 'click': sfx.click.triggerAttackRelease("C6", "32n", now); break;
+            }
+        }
+
+        document.body.addEventListener('click', initAudio, { once: true });
+        document.body.addEventListener('touchstart', initAudio, { once: true });
+
+        // --- 3D Engine Variables ---
+        let scene, camera, renderer;
+        let corgiGroup, catGroup;
+        let corgiTail, catTail;
+        let projectiles = [];
+        let particles = [];
+        
+        // --- Game Logic Variables ---
+        const GAME_STATES = { MENU: 0, PLAYING: 1, GAMEOVER: 2 };
+        let currentState = GAME_STATES.MENU;
+        const MAX_HP = 5;
+        let playerHP = MAX_HP;
+        let aiHP = MAX_HP;
+        
+        let playerTeam = 'corgi'; // 記錄玩家選擇的隊伍
+        let playerMesh, aiMesh;   // 動態綁定玩家與 AI 的模型
+        
+        // Movement & Positions
+        const COURT_WIDTH = 12; // Z-axis range (-6 to 6)
+        const PLAYER_X = -6;
+        const AI_X = 6;
+        const MOVE_SPEED = 0.2;
+        
+        let keys = { up: false, down: false };
+        let touchControls = { up: false, down: false };
+
+        // AI Logic
+        let aiTargetZ = 0;
+        let aiMoveTimer = 0;
+        let aiThrowTimer = 0;
+
+        // --- 生成小花草地場景 ---
+        function createMeadow() {
+            const meadowGroup = new THREE.Group();
+
+            // 廣闊的草地
+            const courtGeo = new THREE.PlaneGeometry(45, 30);
+            const courtMat = new THREE.MeshStandardMaterial({ 
+                color: 0x7CFC00, // 亮麗的草綠色
+                roughness: 1.0,
+            });
+            const court = new THREE.Mesh(courtGeo, courtMat);
+            court.rotation.x = -Math.PI / 2;
+            court.receiveShadow = true;
+            meadowGroup.add(court);
+
+            // 競技場中線
+            const lineGeo = new THREE.PlaneGeometry(0.3, 25);
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 });
+            const centerLine = new THREE.Mesh(lineGeo, lineMat);
+            centerLine.rotation.x = -Math.PI / 2;
+            centerLine.position.y = 0.02;
+            meadowGroup.add(centerLine);
+
+            // 【效能優化】共用幾何體與材質，避免記憶體暴增
+            const flowerCenterGeo = new THREE.SphereGeometry(0.1, 8, 8);
+            const petalGeo = new THREE.SphereGeometry(0.12, 8, 8);
+            const grassGeo = new THREE.ConeGeometry(0.08, 0.6, 4);
+
+            const centerMat = new THREE.MeshStandardMaterial({ color: 0xFFD700, roughness: 0.4 });
+            const grassMat = new THREE.MeshStandardMaterial({ color: 0x32CD32, roughness: 1.0 });
+            
+            const flowerColors = [0xFF69B4, 0xFFD700, 0x87CEFA, 0xFF4500, 0x9370DB];
+            const petalMats = flowerColors.map(color => new THREE.MeshStandardMaterial({ color: color, roughness: 0.6 }));
+
+            // 隨機散佈 150 個小花與草叢
+            for (let i = 0; i < 150; i++) {
+                let x = (Math.random() - 0.5) * 40;
+                let z = (Math.random() - 0.5) * 25;
+                
+                // 避開主要角色移動的動線 (X = -6, 6) 以及中央視線，避免阻擋戰鬥
+                if (Math.abs(x) < 8 && Math.abs(z) < 10) {
+                    x += Math.sign(x) * (4 + Math.random() * 4);
+                }
+
+                if (Math.random() > 0.4) { 
+                    // 60% 機率產生小花
+                    const flowerGrp = new THREE.Group();
+                    const petalMat = petalMats[Math.floor(Math.random() * petalMats.length)];
+
+                    const center = new THREE.Mesh(flowerCenterGeo, centerMat);
+                    flowerGrp.add(center);
+
+                    for (let p = 0; p < 5; p++) {
+                        const petal = new THREE.Mesh(petalGeo, petalMat);
+                        const angle = (p / 5) * Math.PI * 2;
+                        petal.position.set(Math.cos(angle) * 0.15, Math.sin(angle) * 0.15, 0);
+                        flowerGrp.add(petal);
+                    }
+                    flowerGrp.rotation.x = -Math.PI / 2;
+                    flowerGrp.rotation.z = Math.random() * Math.PI; // 賦予隨機旋轉方向
+                    flowerGrp.position.set(x, 0.05, z);
+                    
+                    const scale = 0.5 + Math.random() * 0.8;
+                    flowerGrp.scale.set(scale, scale, scale);
+                    meadowGroup.add(flowerGrp);
+                } else { 
+                    // 40% 機率產生立體草叢
+                    const grassGrp = new THREE.Group();
+                    const blades = 3 + Math.floor(Math.random() * 3);
+                    for(let g = 0; g < blades; g++) {
+                        const grass = new THREE.Mesh(grassGeo, grassMat);
+                        grass.position.set((Math.random() - 0.5) * 0.3, 0.3, (Math.random() - 0.5) * 0.3);
+                        grass.rotation.x = (Math.random() - 0.5) * 0.4;
+                        grass.rotation.z = (Math.random() - 0.5) * 0.4;
+                        grass.rotation.y = Math.random() * Math.PI;
+                        grass.castShadow = true;
+                        grassGrp.add(grass);
+                    }
+                    grassGrp.position.set(x, 0, z);
+                    const scale = 0.8 + Math.random() * 0.6;
+                    grassGrp.scale.set(scale, scale, scale);
+                    meadowGroup.add(grassGrp);
+                }
+            }
+            scene.add(meadowGroup);
+        }
+
+        function init3D() {
+            const container = document.getElementById('game-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB); // Sky blue
+            scene.fog = new THREE.Fog(0x87CEEB, 15, 30);
+            
+            // Camera looking sideways at the court
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 10, 20);
+            camera.lookAt(0, 0, 0);
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+            
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffdfb0, 1.0); // Warm sun
+            dirLight.position.set(5, 15, 10);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.left = -15;
+            dirLight.shadow.camera.right = 15;
+            dirLight.shadow.camera.top = 15;
+            dirLight.shadow.camera.bottom = -15;
+            scene.add(dirLight);
+
+            // 建立動態小花草地 (取代原本單調的地板)
+            createMeadow();
+            
+            // Generate Characters
+            createCharacters();
+            
+            window.addEventListener('resize', onWindowResize, false);
+            setupInput();
+            
+            animate();
+        }
+
+        // Helper for texturing
+        function createEarTexture(baseColor, innerColor) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = baseColor; ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = innerColor; ctx.beginPath();
+            ctx.moveTo(128, 60); ctx.bezierCurveTo(160, 125, 180, 200, 180, 256); 
+            ctx.lineTo(76, 256); ctx.bezierCurveTo(76, 200, 96, 125, 128, 60); ctx.fill();
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping; tex.offset.x = 0.5;
+            return tex;
+        }
+
+        function createCharacters() {
+            // --- CORGI (Player) ---
+            corgiGroup = new THREE.Group();
+            
+            const matOrange = new THREE.MeshStandardMaterial({ color: 0xD28D4D, roughness: 0.8 });
+            const matWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+            const matBlack = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4 });
+            
+            const cBody = new THREE.Mesh(new THREE.SphereGeometry(1.2, 32, 32), matOrange);
+            cBody.scale.set(0.75, 0.7, 1.2); cBody.position.y = 0.8;
+            cBody.castShadow = true; cBody.receiveShadow = true;
+            
+            const cBelly = new THREE.Mesh(new THREE.SphereGeometry(1.1, 32, 32), matWhite);
+            cBelly.scale.set(0.78, 0.4, 1.25); cBelly.position.y = 0.5;
+            
+            const cHeadGroup = new THREE.Group(); cHeadGroup.position.set(0, 1.5, 1.1);
+            
+            // Simple head texture for performance instead of canvas drawing
+            const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 32), matOrange);
+            cHead.scale.set(1.05, 0.95, 1.0); cHead.castShadow = true;
+            
+            const cSnout = new THREE.Mesh(new THREE.SphereGeometry(0.45, 32, 32), matWhite);
+            cSnout.scale.set(1.1, 0.8, 1.2); cSnout.position.set(0, -0.2, 0.65);
+            
+            const cNose = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 16), matBlack);
+            cNose.scale.set(1.2, 0.8, 0.6); cNose.position.set(0, 0.1, 0.42); cSnout.add(cNose);
+
+            const cEyeGeo = new THREE.SphereGeometry(0.1, 16, 16);
+            const cEyeL = new THREE.Mesh(cEyeGeo, matBlack); cEyeL.position.set(0.25, 0.15, 0.85);
+            const cEyeR = new THREE.Mesh(cEyeGeo, matBlack); cEyeR.position.set(-0.25, 0.15, 0.85);
+            
+            const matCEar = new THREE.MeshStandardMaterial({ map: createEarTexture('#D28D4D', '#F472B6') });
+            const cEarGeo = new THREE.ConeGeometry(0.4, 1.2, 16);
+            const cEarL = new THREE.Mesh(cEarGeo, matCEar); cEarL.position.set(0.5, 0.8, -0.1); cEarL.rotation.z = -0.3;
+            const cEarR = new THREE.Mesh(cEarGeo, matCEar); cEarR.position.set(-0.5, 0.8, -0.1); cEarR.rotation.z = 0.3;
+            
+            // --- CORGI TAIL (橘色底，白色頂端，百分百貼合) ---
+            corgiTail = new THREE.Group();
+            corgiTail.position.set(0, 0.6, -1.1); 
+            
+            const tailCanvas = document.createElement('canvas');
+            tailCanvas.width = 256; tailCanvas.height = 256;
+            const tailCtx = tailCanvas.getContext('2d');
+            tailCtx.fillStyle = '#D28D4D'; // 橘色主體
+            tailCtx.fillRect(0, 0, 256, 256);
+            tailCtx.fillStyle = '#ffffff'; // 白色頂端
+            tailCtx.fillRect(0, 156, 256, 100); // 修正交界位置，讓白色出現在尾巴最頂端
+            const tailTex = new THREE.CanvasTexture(tailCanvas);
+            const matTail = new THREE.MeshStandardMaterial({ map: tailTex, roughness: 0.9 });
+            
+            const cTailMesh = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32), matTail);
+            cTailMesh.scale.set(1, 3.0, 1);
+            cTailMesh.rotation.x = Math.PI / 2; // 向後延伸
+            cTailMesh.position.set(0, 0, -0.8); 
+            
+            corgiTail.add(cTailMesh);
+            corgiTail.rotation.x = Math.PI / 6; // 稍微上揚
+            // ------------------------------------
+
+            cHeadGroup.add(cHead, cSnout, cEarL, cEarR, cEyeL, cEyeR);
+            corgiGroup.add(cBody, cBelly, cHeadGroup, corgiTail);
+            
+            corgiGroup.position.set(PLAYER_X, 0, 0);
+            corgiGroup.rotation.y = Math.PI / 2; // Face right towards AI
+            corgiGroup.scale.set(1.2, 1.2, 1.2); // Make slightly bigger for game
+            scene.add(corgiGroup);
+
+            // --- CAT (AI) ---
+            catGroup = new THREE.Group();
+            const matBaseWhite = new THREE.MeshStandardMaterial({ color: 0xF5F7FA, roughness: 0.9 }); 
+            const matPureWhite = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.9 });
+            const matBlue = new THREE.MeshStandardMaterial({ color: 0x1E90FF, roughness: 0.2 }); 
+            const matPink = new THREE.MeshStandardMaterial({ color: 0xF472B6, roughness: 0.7 });
+            
+            const ctBody = new THREE.Mesh(new THREE.SphereGeometry(1.4, 32, 32), matBaseWhite);
+            ctBody.position.set(0, 1.0, 0); ctBody.scale.set(0.9, 0.95, 1.3);
+            ctBody.castShadow = true; ctBody.receiveShadow = true;
+            
+            const ctHeadGroup = new THREE.Group(); ctHeadGroup.position.set(0, 1.8, 1.1);
+            const ctHead = new THREE.Mesh(new THREE.SphereGeometry(1.0, 32, 32), matBaseWhite);
+            ctHead.scale.set(1.1, 0.95, 1.0); ctHead.castShadow = true;
+            
+            const matCatEar = new THREE.MeshStandardMaterial({ map: createEarTexture('#8a97a8', '#F472B6') });
+            const ctEarL = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.7, 16), matCatEar);
+            ctEarL.position.set(0.4, 0.8, -0.1); ctEarL.rotation.z = -0.2;
+            const ctEarR = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.7, 16), matCatEar);
+            ctEarR.position.set(-0.4, 0.8, -0.1); ctEarR.rotation.z = 0.2;
+            
+            const ctMuzzle = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32), matPureWhite);
+            ctMuzzle.position.set(0, -0.15, 0.95); ctMuzzle.scale.set(1.4, 0.9, 0.4); 
+
+            const ctEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), matBlue);
+            ctEyeL.scale.set(1.0, 1.0, 0.1); ctEyeL.position.set(0.3, 0.15, 0.95);
+            const ctEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), matBlue);
+            ctEyeR.scale.set(1.0, 1.0, 0.1); ctEyeR.position.set(-0.3, 0.15, 0.95);
+
+            const ctNose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 16), matPink);
+            ctNose.scale.set(1.3, 0.8, 0.2); ctNose.position.set(0, -0.05, 1.12);
+            
+            // --- CAT TAIL ---
+            catTail = new THREE.Group();
+            catTail.position.set(0, 0.5, -1.2); 
+            const ctTailMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 32, 32), matBaseWhite);
+            ctTailMesh.scale.set(1, 1, 4.5); 
+            ctTailMesh.position.set(0, 0.5, -1.0);
+            ctTailMesh.rotation.x = Math.PI / 4;
+            catTail.add(ctTailMesh);
+            // ----------------
+
+            ctHeadGroup.add(ctHead, ctEarL, ctEarR, ctMuzzle, ctEyeL, ctEyeR, ctNose);
+            catGroup.add(ctBody, ctHeadGroup, catTail);
+            
+            catGroup.position.set(AI_X, 0, 0); 
+            catGroup.rotation.y = -Math.PI / 2; // Face left towards Player
+            catGroup.scale.set(1.2, 1.2, 1.2);
+            scene.add(catGroup);
+        }
+
+        function setupInput() {
+            // Keyboard
+            window.addEventListener('keydown', (e) => {
+                if(currentState !== GAME_STATES.PLAYING) return;
+                if(e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
+                if(e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
+                if(e.code === 'Space') { e.preventDefault(); throwItem(true); }
+            });
+            window.addEventListener('keyup', (e) => {
+                if(e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+                if(e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
+            });
+
+            // Touch / Mobile UI
+            const btnUp = document.getElementById('btn-up');
+            const btnDown = document.getElementById('btn-down');
+            const btnThrow = document.getElementById('btn-throw');
+
+            const addTouch = (el, key) => {
+                el.addEventListener('touchstart', (e) => { e.preventDefault(); touchControls[key] = true; });
+                el.addEventListener('touchend', (e) => { e.preventDefault(); touchControls[key] = false; });
+                el.addEventListener('mousedown', (e) => { e.preventDefault(); touchControls[key] = true; });
+                el.addEventListener('mouseup', (e) => { e.preventDefault(); touchControls[key] = false; });
+                el.addEventListener('mouseleave', (e) => { e.preventDefault(); touchControls[key] = false; });
+            };
+
+            addTouch(btnUp, 'up');
+            addTouch(btnDown, 'down');
+            
+            btnThrow.addEventListener('touchstart', (e) => { e.preventDefault(); if(currentState === GAME_STATES.PLAYING) throwItem(true); });
+            btnThrow.addEventListener('mousedown', (e) => { e.preventDefault(); if(currentState === GAME_STATES.PLAYING) throwItem(true); });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function createProjectileMesh() {
+            const rand = Math.random();
+            let mesh;
+            if (rand < 0.33) {
+                // Candy (Dodecahedron)
+                const colors = [0xFF8C00, 0xFF6347, 0xCD5C5C]; 
+                mesh = new THREE.Mesh(
+                    new THREE.DodecahedronGeometry(0.3),
+                    new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.5 })
+                );
+            } else if (rand < 0.66) {
+                // 彩色鑽石 Diamond (Truly colorful using NormalMaterial for a rainbow effect)
+                mesh = new THREE.Mesh(
+                    new THREE.OctahedronGeometry(0.4, 0),
+                    new THREE.MeshNormalMaterial({ flatShading: true })
+                );
+            } else {
+                // Flower (Simplified for projectile)
+                const group = new THREE.Group();
+                const petalColors = [0xFF69B4, 0x00BFFF, 0x32CD32, 0xFF1493, 0x9370DB];
+                const pMat = new THREE.MeshStandardMaterial({ color: petalColors[Math.floor(Math.random()*petalColors.length)], roughness: 0.4 });
+                for(let i=0; i<5; i++) {
+                    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), pMat);
+                    const angle = (i / 5) * Math.PI * 2;
+                    petal.position.set(Math.cos(angle)*0.25, Math.sin(angle)*0.25, 0);
+                    group.add(petal);
+                }
+                const center = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshStandardMaterial({color: 0xFFD700}));
+                group.add(center);
+                mesh = group;
+            }
+            mesh.castShadow = true;
+            return mesh;
+        }
+
+        function throwItem(isPlayer) {
+            playSound(isPlayer ? 'throwPlayer' : 'throwAI');
+            
+            // Visual jump effect
+            const thrower = isPlayer ? playerMesh : aiMesh;
+            const originalY = thrower.position.y;
+            thrower.position.y = originalY + 1; // Jump up
+            setTimeout(() => { if(thrower) thrower.position.y = originalY; }, 150);
+
+            const mesh = createProjectileMesh();
+            // Start position slightly in front of the thrower and up
+            const startX = isPlayer ? PLAYER_X + 1.5 : AI_X - 1.5;
+            const startZ = thrower.position.z;
+            
+            mesh.position.set(startX, 2, startZ);
+            scene.add(mesh);
+            
+            // Speed and direction
+            const speed = 0.4 + Math.random() * 0.1; // Add slight randomness
+            const dirX = isPlayer ? 1 : -1;
+
+            projectiles.push({
+                mesh: mesh,
+                isPlayer: isPlayer,
+                vx: speed * dirX,
+                vy: 0.1, // Slight upward arc
+                vz: (Math.random() - 0.5) * 0.05, // Slight inaccuracy
+                rotX: Math.random() * 0.2,
+                rotY: Math.random() * 0.2
+            });
+        }
+
+        // Particle explosion for hits
+        function createExplosion(pos) {
+            const color = 0xffaa00;
+            const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+            const mat = new THREE.MeshBasicMaterial({ color: color });
+            
+            for(let i=0; i<10; i++) {
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.copy(pos);
+                scene.add(mesh);
+                particles.push({
+                    mesh: mesh,
+                    vx: (Math.random() - 0.5) * 0.3,
+                    vy: Math.random() * 0.3,
+                    vz: (Math.random() - 0.5) * 0.3,
+                    life: 1.0
+                });
+            }
+        }
+
+        function updateHPBar(elementId, hp) {
+            const bar = document.getElementById(elementId);
+            const percent = (hp / MAX_HP) * 100;
+            bar.style.width = `${percent}%`;
+            
+            if (percent > 60) bar.className = 'hp-fill bg-green-400';
+            else if (percent > 30) bar.className = 'hp-fill bg-yellow-400';
+            else bar.className = 'hp-fill bg-red-500';
+        }
+
+        function trigger3DFlash(group) {
+            group.traverse((child) => {
+                if (child.isMesh && child.material) {
+                    if (!child.userData.origEmissive) {
+                        child.userData.origEmissive = child.material.emissive ? child.material.emissive.clone() : new THREE.Color(0x000000);
+                    }
+                    child.material.emissive = new THREE.Color(0xff4444); // 變成紅色閃光
+                    setTimeout(() => {
+                        if (child.material) child.material.emissive = child.userData.origEmissive;
+                    }, 150);
+                }
+            });
+        }
+
+        function handleHit(targetStr) {
+            playSound('hit'); // 保留擊中的悶聲
+            
+            // 判斷是誰被丟到，播放專屬動物叫聲
+            const hitAnimal = (targetStr === 'player') ? playerTeam : (playerTeam === 'corgi' ? 'cat' : 'corgi');
+            if (hitAnimal === 'corgi') {
+                playSound('bark');
+            } else {
+                playSound('meow');
+            }
+
+            if (targetStr === 'player') {
+                playerHP--;
+                updateHPBar('player-hp-bar', playerHP);
+                trigger3DFlash(playerMesh);
+                playerMesh.scale.set(1.4, 0.8, 1.4);
+                setTimeout(() => playerMesh.scale.set(1.2, 1.2, 1.2), 200);
+                
+                // 螢幕全域閃光特效
+                document.body.classList.add('hit-flash');
+                setTimeout(() => document.body.classList.remove('hit-flash'), 300);
+            } else {
+                aiHP--;
+                updateHPBar('ai-hp-bar', aiHP);
+                trigger3DFlash(aiMesh);
+                aiMesh.scale.set(1.4, 0.8, 1.4);
+                setTimeout(() => aiMesh.scale.set(1.2, 1.2, 1.2), 200);
+            }
+
+            if (playerHP <= 0 || aiHP <= 0) {
+                endGame(playerHP > 0);
+            }
+        }
+
+        function updateAI(dt) {
+            aiMoveTimer -= dt;
+            aiThrowTimer -= dt;
+
+            // AI Movement logic
+            if (aiMoveTimer <= 0) {
+                aiMoveTimer = 1000 + Math.random() * 2000; // New target every 1-3 seconds
+                // 70% chance to target player's Z, 30% random
+                if (Math.random() < 0.7) {
+                    aiTargetZ = playerMesh.position.z + (Math.random() - 0.5) * 2; // Aim near player
+                } else {
+                    aiTargetZ = (Math.random() - 0.5) * COURT_WIDTH;
+                }
+                // Clamp target
+                aiTargetZ = Math.max(-COURT_WIDTH/2, Math.min(COURT_WIDTH/2, aiTargetZ));
+            }
+
+            // Move towards target smoothly
+            const diff = aiTargetZ - aiMesh.position.z;
+            if (Math.abs(diff) > 0.1) {
+                aiMesh.position.z += Math.sign(diff) * MOVE_SPEED * 0.8; // AI moves slightly slower than player
+            }
+
+            // AI Throw logic (throws faster as HP goes down)
+            const throwInterval = 1000 + (aiHP / MAX_HP) * 1500; 
+            if (aiThrowTimer <= 0) {
+                throwItem(false);
+                aiThrowTimer = throwInterval + Math.random() * 500;
+            }
+        }
+
+        let lastTime = 0;
+        function animate(time = 0) {
+            requestAnimationFrame(animate);
+            
+            const dt = time - lastTime;
+            lastTime = time;
+
+            if (currentState === GAME_STATES.PLAYING) {
+                // --- Player Movement ---
+                let moveZ = 0;
+                if (keys.up || touchControls.up) moveZ -= MOVE_SPEED;
+                if (keys.down || touchControls.down) moveZ += MOVE_SPEED;
+                
+                playerMesh.position.z += moveZ;
+                // Clamp within court
+                playerMesh.position.z = Math.max(-COURT_WIDTH/2, Math.min(COURT_WIDTH/2, playerMesh.position.z));
+
+                // --- AI Logic ---
+                updateAI(dt);
+
+                // --- Projectiles ---
+                for (let i = projectiles.length - 1; i >= 0; i--) {
+                    let p = projectiles[i];
+                    p.mesh.position.x += p.vx;
+                    p.mesh.position.y += p.vy;
+                    p.mesh.position.z += p.vz;
+                    p.vy -= 0.005; // Gravity
+                    
+                    p.mesh.rotation.x += p.rotX;
+                    p.mesh.rotation.y += p.rotY;
+
+                    let remove = false;
+
+                    // Collision check (改用 2D 距離計算忽略高度差，確保鑽石小花都能命中)
+                    const hitRadius2D = 1.6; 
+                    if (p.isPlayer) {
+                        const dx = p.mesh.position.x - aiMesh.position.x;
+                        const dz = p.mesh.position.z - aiMesh.position.z;
+                        if (Math.sqrt(dx*dx + dz*dz) < hitRadius2D && p.mesh.position.y < 3.5) {
+                            handleHit('ai');
+                            createExplosion(p.mesh.position);
+                            remove = true;
+                        }
+                    } else {
+                        const dx = p.mesh.position.x - playerMesh.position.x;
+                        const dz = p.mesh.position.z - playerMesh.position.z;
+                        if (Math.sqrt(dx*dx + dz*dz) < hitRadius2D && p.mesh.position.y < 3.5) {
+                            handleHit('player');
+                            createExplosion(p.mesh.position);
+                            remove = true;
+                        }
+                    }
+
+                    // Floor check or out of bounds
+                    if (p.mesh.position.y < 0 || Math.abs(p.mesh.position.x) > 15) {
+                        remove = true;
+                    }
+
+                    if (remove) {
+                        scene.remove(p.mesh);
+                        // Basic memory cleanup
+                        if(p.mesh.geometry) p.mesh.geometry.dispose();
+                        if(p.mesh.material) {
+                            if(Array.isArray(p.mesh.material)) p.mesh.material.forEach(m=>m.dispose());
+                            else p.mesh.material.dispose();
+                        }
+                        projectiles.splice(i, 1);
+                    }
+                }
+
+                // --- Particles ---
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    let part = particles[i];
+                    part.mesh.position.x += part.vx;
+                    part.mesh.position.y += part.vy;
+                    part.mesh.position.z += part.vz;
+                    part.vy -= 0.02; // Heavy gravity
+                    part.life -= 0.05;
+                    part.mesh.scale.setScalar(part.life);
+                    
+                    if (part.life <= 0) {
+                        scene.remove(part.mesh);
+                        part.mesh.geometry.dispose();
+                        part.mesh.material.dispose();
+                        particles.splice(i, 1);
+                    }
+                }
+
+                // Idle animations (breathing)
+                const breath = 1 + Math.sin(time * 0.005) * 0.02;
+                corgiGroup.scale.y = 1.2 * breath;
+                catGroup.scale.y = 1.2 * breath;
+                
+                // --- Tail Wagging (尾巴搖晃) ---
+                if (corgiTail) corgiTail.rotation.y = Math.sin(time * 0.015) * 0.3;
+                if (catTail) catTail.rotation.y = Math.sin(time * 0.012) * 0.4;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function startGame(selectedRole) {
+            playSound('click');
+            playerTeam = selectedRole;
+            
+            // 更新 HUD 顯示的名稱與圖示
+            const pNameEl = document.getElementById('hud-player-name');
+            const pIconEl = document.getElementById('hud-player-icon');
+            const aiNameEl = document.getElementById('hud-ai-name');
+            const aiIconEl = document.getElementById('hud-ai-icon');
+
+            if (playerTeam === 'corgi') {
+                pNameEl.innerText = "咕咕基 (你)";
+                pIconEl.className = "w-8 h-8 rounded-full bg-orange-400 flex items-center justify-center border-2 border-white shadow-md";
+                pIconEl.innerHTML = '<i class="fa-solid fa-dog text-white text-sm"></i>';
+                
+                aiNameEl.innerText = "喵喵貓 (電腦)";
+                aiIconEl.className = "w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center border-2 border-white shadow-md";
+                aiIconEl.innerHTML = '<i class="fa-solid fa-cat text-gray-700 text-sm"></i>';
+            } else {
+                pNameEl.innerText = "喵喵貓 (你)";
+                pIconEl.className = "w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center border-2 border-white shadow-md";
+                pIconEl.innerHTML = '<i class="fa-solid fa-cat text-gray-700 text-sm"></i>';
+                
+                aiNameEl.innerText = "咕咕基 (電腦)";
+                aiIconEl.className = "w-8 h-8 rounded-full bg-orange-400 flex items-center justify-center border-2 border-white shadow-md";
+                aiIconEl.innerHTML = '<i class="fa-solid fa-dog text-white text-sm"></i>';
+            }
+
+            document.getElementById('menu-overlay').classList.add('opacity-0');
+            setTimeout(() => {
+                document.getElementById('menu-overlay').classList.add('hidden');
+                
+                // Show HUD and Controls
+                document.getElementById('hud').classList.remove('hidden');
+                // Only show mobile controls if touch device (simple check)
+                if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+                    document.getElementById('mobile-controls').classList.remove('hidden');
+                }
+
+                resetGameVariables();
+                currentState = GAME_STATES.PLAYING;
+            }, 300); // Wait for fade out
+        }
+
+        function resetGameVariables() {
+            playerHP = MAX_HP;
+            aiHP = MAX_HP;
+            updateHPBar('player-hp-bar', playerHP);
+            updateHPBar('ai-hp-bar', aiHP);
+            
+            // 根據玩家選擇分配模型與位置
+            if (playerTeam === 'corgi') {
+                playerMesh = corgiGroup;
+                aiMesh = catGroup;
+            } else {
+                playerMesh = catGroup;
+                aiMesh = corgiGroup;
+            }
+            
+            // 玩家永遠在左邊，面向右
+            playerMesh.position.set(PLAYER_X, 0, 0);
+            playerMesh.rotation.y = Math.PI / 2;
+            
+            // AI 永遠在右邊，面向左
+            aiMesh.position.set(AI_X, 0, 0);
+            aiMesh.rotation.y = -Math.PI / 2;
+
+            // Clear existing projectiles
+            projectiles.forEach(p => scene.remove(p.mesh));
+            projectiles = [];
+        }
+
+        function endGame(playerWon) {
+            currentState = GAME_STATES.GAMEOVER;
+            
+            playSound(playerWon ? 'win' : 'lose');
+            
+            const overlay = document.getElementById('game-over-overlay');
+            const title = document.getElementById('result-title');
+            const desc = document.getElementById('result-desc');
+            const icon = document.getElementById('winner-icon');
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('mobile-controls').classList.add('hidden');
+
+            overlay.classList.remove('hidden');
+            
+            // Trigger reflow to restart animation
+            void overlay.offsetWidth; 
+            overlay.classList.remove('opacity-0');
+
+            const pName = playerTeam === 'corgi' ? '咕咕基' : '喵喵貓';
+            const aiName = playerTeam === 'corgi' ? '喵喵貓' : '咕咕基';
+            const pEmoji = playerTeam === 'corgi' ? '🐶' : '🐱';
+            const aiEmoji = playerTeam === 'corgi' ? '🙀' : '😵';
+
+            if (playerWon) {
+                title.innerText = "YOU WIN!";
+                title.className = "text-5xl font-bold title-text mb-2 text-yellow-400";
+                desc.innerText = `${pName}大獲全勝！${aiName}被糖果淹沒了。`;
+                icon.innerText = `🏆${pEmoji}`;
+            } else {
+                title.innerText = "GAME OVER";
+                title.className = "text-5xl font-bold title-text mb-2 text-red-500";
+                desc.innerText = `${aiName}獲勝！${pName}需要休息一下。`;
+                icon.innerText = `${aiEmoji}`;
+            }
+        }
+
+        function resetGameToMenu() {
+            playSound('click');
+            const gameOverOverlay = document.getElementById('game-over-overlay');
+            gameOverOverlay.classList.add('opacity-0');
+            
+            setTimeout(() => {
+                gameOverOverlay.classList.add('hidden');
+                
+                const menuOverlay = document.getElementById('menu-overlay');
+                menuOverlay.classList.remove('hidden');
+                void menuOverlay.offsetWidth; // Reflow
+                menuOverlay.classList.remove('opacity-0');
+                
+                resetGameVariables();
+                currentState = GAME_STATES.MENU;
+            }, 500);
+        }
+
+        // Initialize 3D Engine on load
+        window.addEventListener('DOMContentLoaded', init3D);
+
+    </script>
+</body>
+</html>
